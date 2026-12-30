@@ -1,0 +1,17 @@
+[Unit]
+Description=Euri - adattatore no-think Gemma 4 (porta 8080)
+After=gemma4-serve.service
+Wants=gemma4-serve.service
+Conflicts=euri-lfm.service
+
+[Service]
+Type=simple
+Environment=EURI_LFM_HOST=127.0.0.1 EURI_LFM_PORT=8080 LLAMA_URL=http://127.0.0.1:8081
+# solo insieme a --ctx-checkpoints 3 in gemma4-serve: senza tetto la RAM si riempie
+Environment=EURI_DUE_PASSI=1
+ExecStart=/usr/bin/bash -c 'exec /usr/bin/python3 -u @BASE@/euri_webapp/service/euri_gemma_server.py >> @BASE@/euri_gemma.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

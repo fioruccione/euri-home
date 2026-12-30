@@ -1,0 +1,278 @@
+# Catalogo dei sensori letti da Euri Home (F3, sola lettura).
+# Ogni voce dichiara la natura del valore, l'unita' attesa e i limiti plausibili.
+# kind: measured (strumento) | estimated (stima da modello) | calculated (conto da misure)
+# reliability: attendibilita' dichiarata della fonte, che il codice puo' solo abbassare.
+# max_hold_s: per quanto un valore resta valido senza nuovi cambi (HA registra solo i cambi).
+# max_age_s: oltre quest'eta' l'ultimo valore non vale come "attuale".
+version: 1
+settings:
+  timezone: Europe/Rome
+  raw_retention_days: 31
+  raw_backfill_days: 10
+  statistics_backfill_days: 400
+  load_threshold_w: 3000          # soglia di carico usata nel resoconto (ore sopra soglia)
+  ac_on_threshold_w: 50           # clima acceso sopra 50 W (stessa soglia di HA)
+  ac_min_off_s: 600
+  gas_price_eur_m3: 1.343         # dalle preferenze energia di HA
+  gas_max_m3_per_day: 25          # oltre e' una lettura sospetta
+entities:
+  # ------------------------------------------------------------- rete elettrica
+  - id: sensor.contatore_rete_channel_1_potenza
+    role: rete_potenza
+    quantity: power
+    unit: W
+    kind: measured
+    reliability: alta
+    raw: true
+    statistics: measurement
+    bounds: [-6000, 9000]
+    max_hold_s: 3600
+    max_age_s: 600
+    note: Shelly EM sul generale (canale 1)
+  - id: sensor.contatore_rete_channel_1_energia
+    role: rete_energia
+    quantity: energy
+    unit: kWh
+    kind: measured
+    reliability: alta
+    statistics: sum
+    cumulative: true
+    max_rate_per_h: 9
+  - id: sensor.contatore_rete_channel_1_energia_restituita
+    role: rete_immessa
+    quantity: energy
+    unit: kWh
+    kind: measured
+    reliability: alta
+    statistics: sum
+    cumulative: true
+    max_rate_per_h: 6
+  - id: sensor.contatore_rete_channel_1_tensione
+    role: rete_tensione
+    quantity: voltage
+    unit: V
+    kind: measured
+    reliability: alta
+    statistics: measurement
+    bounds: [190, 260]
+    note: solo medie orarie; i campioni grezzi (10.000 al giorno) raddoppierebbero l'archivio
+  - id: sensor.contatore_linea_prese_potenza_di_fase_a
+    role: prese_potenza
+    quantity: power
+    unit: kW
+    kind: measured
+    reliability: media
+    statistics: measurement
+    bounds: [0, 9]
+    note: misuratore della linea prese, in kW (non W)
+  - id: sensor.produzione_fotovoltaico_channel_1_energia
+    role: fv_energia
+    quantity: energy
+    unit: kWh
+    kind: measured
+    reliability: alta
+    statistics: sum
+    cumulative: true
+    max_rate_per_h: 6
+  - id: automation.anti_distacco_contatore
+    role: anti_distacco
+    quantity: binary
+    unit: ""
+    kind: calculated
+    reliability: alta
+    track_changes: true
+    note: si contano gli interventi dal logbook
+  # ---------------------------------------------------------------- climatizzatore
+  - id: sensor.cucina_climatizzatore_potenza
+    role: clima_potenza
+    quantity: power
+    unit: W
+    kind: measured
+    reliability: alta
+    raw: true
+    statistics: measurement
+    bounds: [0, 3000]
+    max_hold_s: 43200
+    max_age_s: 900
+    note: Shelly sulla presa del clima; HA registra solo i cambi, quindi a riposo (circa 9 W) non arrivano righe nuove
+  - id: sensor.climatizzatore_energia
+    role: clima_energia_presa
+    quantity: energy
+    unit: kWh
+    kind: measured
+    reliability: media
+    statistics: sum
+    cumulative: true
+    max_rate_per_h: 3
+    note: presa Tuya; stessa linea del clima, aggiornamenti rari
+  - id: sensor.climatizzatore_tensione
+    role: clima_tensione
+    quantity: voltage
+    unit: V
+    kind: measured
+    reliability: media
+    raw: true
+    bounds: [190, 260]
+    note: presa Tuya; valori intorno a 2300 = decimi di volt
+  - id: switch.cucina_climatizzatore
+    role: clima_presa
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: alta
+    track_changes: true
+    physical_device: true
+  # ------------------------------------------------------------------------ gas
+  - id: binary_sensor.caldaia_accesa_stima
+    role: caldaia_accesa
+    quantity: binary
+    unit: ""
+    kind: estimated
+    reliability: media
+    raw: true
+    max_hold_s: 86400
+    note: stima dell'accensione della caldaia, non una misura
+  - id: sensor.gas_stimato
+    role: gas_stimato
+    quantity: volume
+    unit: m³
+    kind: estimated
+    reliability: media
+    statistics: sum
+    cumulative: true
+    max_rate_per_h: 3
+    parent: binary_sensor.caldaia_accesa_stima
+    note: fattore x tempo di accensione; solo una lettura del contatore e' una misura
+  - id: sensor.gas_stimato_cost
+    role: gas_costo
+    quantity: money
+    unit: EUR
+    kind: calculated
+    reliability: media
+    statistics: sum
+    cumulative: true
+    parent: sensor.gas_stimato
+  - id: switch.caldaia_2_piano
+    role: caldaia_2_piano
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: alta
+    raw: true
+    track_changes: true
+    max_hold_s: 86400
+  # ---------------------------------------------------------------- temperature
+  - id: sensor.temperatura_esterna_meteo
+    role: t_esterna
+    quantity: temperature
+    unit: °C
+    kind: measured
+    reliability: media
+    statistics: measurement
+    bounds: [-20, 45]
+    max_age_s: 7200
+    note: servizio meteo, non un sensore della casa
+  - id: sensor.cucina_indoor_outdoor_thermo_hygrometer_ee80_temperatura
+    role: t_sonda_cucina
+    quantity: temperature
+    unit: °C
+    kind: measured
+    reliability: alta
+    statistics: measurement
+    bounds: [-20, 45]
+    max_age_s: 3600
+  - id: sensor.termometro_2_temperatura
+    role: t_garage
+    quantity: temperature
+    unit: °C
+    kind: measured
+    reliability: alta
+    statistics: measurement
+    bounds: [-20, 45]
+    max_age_s: 3600
+  - id: sensor.soggiorno_termostato_piano_terra_external_temperature
+    role: t_termostato_esterna
+    quantity: temperature
+    unit: °C
+    kind: measured
+    reliability: bassa
+    statistics: measurement
+    bounds: [-20, 45]
+    max_step: 8
+    note: spesso fermo a 0,0
+  - id: climate.soggiorno_termostato_piano_terra
+    role: termostato_piano_terra
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: alta
+    attributes: [temperature, current_temperature, hvac_action]
+    track_changes: true
+    physical_device: true
+  # ------------------------------------------------------------------- valvole
+  - id: climate.valvola_camera_matrimoniale
+    role: valvola_matrimoniale
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: media
+    attributes: [temperature, current_temperature]
+    track_changes: true
+    physical_device: true
+    note: current_temperature letta sulla testa, vicino al radiatore
+  - id: climate.valvola_camera_saverio
+    role: valvola_saverio
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: media
+    attributes: [temperature, current_temperature]
+    track_changes: true
+    physical_device: true
+    note: current_temperature letta sulla testa, vicino al radiatore
+  - id: climate.valvola_corridoio
+    role: valvola_corridoio
+    quantity: binary
+    unit: ""
+    kind: measured
+    reliability: media
+    attributes: [temperature, current_temperature]
+    track_changes: true
+    physical_device: true
+    note: current_temperature letta sulla testa, vicino al radiatore
+  - id: sensor.valvola_camera_matrimoniale_batteria
+    role: batteria_matrimoniale
+    quantity: battery
+    unit: "%"
+    kind: measured
+    reliability: bassa
+    statistics: measurement
+    bounds: [5, 100]
+    note: valori 1-2 sembrano una tensione per cella (V) etichettata come %
+  - id: sensor.valvola_camera_saverio_batteria
+    role: batteria_saverio
+    quantity: battery
+    unit: "%"
+    kind: measured
+    reliability: bassa
+    statistics: measurement
+    bounds: [5, 100]
+    note: valori 1-2 sembrano una tensione per cella (V) etichettata come %
+  - id: sensor.valvola_corridoio_batteria
+    role: batteria_corridoio
+    quantity: battery
+    unit: "%"
+    kind: measured
+    reliability: bassa
+    statistics: measurement
+    bounds: [5, 100]
+    note: valori 1-2 sembrano una tensione per cella (V) etichettata come %
+  - id: sensor.camera_da_letto_valvola_matrimoniale_temperatura
+    role: t_valvola_matrimoniale_2
+    quantity: temperature
+    unit: °C
+    kind: measured
+    reliability: bassa
+    statistics: measurement
+    bounds: [5, 35]
+    note: seconda lettura della stessa valvola; valori di 3-4 gradi non plausibili in casa

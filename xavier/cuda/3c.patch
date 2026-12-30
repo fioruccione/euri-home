@@ -1,0 +1,349 @@
+diff --git a/ggml/CMakeLists.txt b/ggml/CMakeLists.txt
+index b1e8690..f9e0f6a 100644
+--- a/ggml/CMakeLists.txt
++++ b/ggml/CMakeLists.txt
+@@ -205,6 +205,7 @@ option(GGML_CUDA_NO_PEER_COPY               "ggml: do not use peer to peer copie
+ option(GGML_CUDA_NO_VMM                     "ggml: do not try to use CUDA VMM"                OFF)
+ option(GGML_CUDA_FA                         "ggml: compile ggml FlashAttention CUDA kernels"  ON)
+ option(GGML_CUDA_FA_ALL_QUANTS              "ggml: compile all quants for FlashAttention"     OFF)
++option(GGML_CUDA_FA_SM72_MMA                "ggml: use the Volta mma FlashAttention kernels on sm_72 (experimental)" OFF)
+ set   (GGML_CUDA_FA_QUANTS "q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3" CACHE STRING
+                                             "ggml: FlashAttention K-V type combinations to compile, \"all\" or a list such as \"q8_0-q8_0;q8_0-q4_0\"")
+ option(GGML_CUDA_GRAPHS                     "ggml: use CUDA graphs (llama.cpp only)"          ${GGML_CUDA_GRAPHS_DEFAULT})
+diff --git a/ggml/src/ggml-cuda/CMakeLists.txt b/ggml/src/ggml-cuda/CMakeLists.txt
+index 00d1156..a651df8 100644
+--- a/ggml/src/ggml-cuda/CMakeLists.txt
++++ b/ggml/src/ggml-cuda/CMakeLists.txt
+@@ -151,6 +151,12 @@ if (CUDAToolkit_FOUND)
+         add_compile_definitions(GGML_CUDA_NO_FA)
+     endif()
+ 
++    if (GGML_CUDA_FA_SM72_MMA)
++        file(GLOB SRCS_FA_MMA "${CMAKE_CURRENT_SOURCE_DIR}/template-instances/fattn-mma-f16-instance-*.cu")
++        set_property(SOURCE ${SRCS_FA_MMA} "${CMAKE_CURRENT_SOURCE_DIR}/fattn.cu"
++            APPEND PROPERTY COMPILE_DEFINITIONS GGML_CUDA_FA_SM72_MMA)
++    endif()
++
+     if (GGML_CUDA_NO_PEER_COPY)
+         add_compile_definitions(GGML_CUDA_NO_PEER_COPY)
+     endif()
+diff --git a/ggml/src/ggml-cuda/common-arch.cuh b/ggml/src/ggml-cuda/common-arch.cuh
+index e04271e..f6f14d1 100644
+--- a/ggml/src/ggml-cuda/common-arch.cuh
++++ b/ggml/src/ggml-cuda/common-arch.cuh
+@@ -93,6 +93,16 @@ static bool volta_mma_available(const int cc) {
+     return GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) == GGML_CUDA_CC_VOLTA;
+ }
+ 
++// Runtime counterpart of VOLTA_MMA_AVAILABLE in the translation units of the FlashAttention mma kernel.
++static bool volta_fattn_mma_available(const int cc) {
++#ifdef GGML_CUDA_FA_SM72_MMA
++    if (GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) == 720) {
++        return true;
++    }
++#endif // GGML_CUDA_FA_SM72_MMA
++    return volta_mma_available(cc);
++}
++
+ static bool turing_mma_available(const int cc) {
+     return GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_TURING;
+ }
+diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
+index 78409f8..42444a5 100644
+--- a/ggml/src/ggml-cuda/common.cuh
++++ b/ggml/src/ggml-cuda/common.cuh
+@@ -213,6 +213,13 @@ int ggml_cuda_get_device();
+ #define VOLTA_MMA_AVAILABLE
+ #endif // !defined(GGML_USE_HIP) && __CUDA_ARCH__ == GGML_CUDA_CC_VOLTA
+ 
++// Experimental: sm_72 (Xavier) has the same tensor core instructions as sm_70.
++// GGML_CUDA_FA_SM72_MMA is only defined for the translation units of the FlashAttention mma kernel (see CMakeLists.txt),
++//     all other kernels and the regular matrix multiplications are unaffected.
++#if !defined(GGML_USE_HIP) && defined(GGML_CUDA_FA_SM72_MMA) && __CUDA_ARCH__ == 720
++#define VOLTA_MMA_AVAILABLE
++#endif // !defined(GGML_USE_HIP) && defined(GGML_CUDA_FA_SM72_MMA) && __CUDA_ARCH__ == 720
++
+ #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_TURING
+ #define TURING_MMA_AVAILABLE
+ #endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_TURING
+diff --git a/ggml/src/ggml-cuda/fattn-mma-f16.cuh b/ggml/src/ggml-cuda/fattn-mma-f16.cuh
+index 52f6e74..1968b21 100644
+--- a/ggml/src/ggml-cuda/fattn-mma-f16.cuh
++++ b/ggml/src/ggml-cuda/fattn-mma-f16.cuh
+@@ -282,7 +282,7 @@ static __host__ fattn_mma_config ggml_cuda_fattn_mma_get_config(const int DKQ, c
+     if (amd_wmma_available(cc)) {
+         return ggml_cuda_fattn_mma_get_config_rdna(DKQ, DV, ncols);
+     }
+-    GGML_ASSERT(volta_mma_available(cc));
++    GGML_ASSERT(volta_fattn_mma_available(cc));
+     return ggml_cuda_fattn_mma_get_config_volta(DKQ, DV, ncols);
+ }
+ 
+@@ -400,6 +400,17 @@ static constexpr __device__ bool ggml_cuda_fattn_mma_get_swizzled(const int DKQ,
+ 
+ // ------------------------------------------------------------------------------------------------------------------
+ 
++// Experimental: with 512 wide V the accumulators of a Volta tile need 256 registers per thread, more than the hardware limit of 255.
++// Pairs of parallel warps instead share their KV rows and each accumulate one half of DV, see flash_attn_ext_f16_iter.
++static constexpr __host__ __device__ bool ggml_cuda_fattn_mma_get_split_DV(const int DKQ, const int DV) {
++#ifdef GGML_CUDA_FA_SM72_SPLIT_DV
++    return DKQ == 512 && DV == 512;
++#else
++    GGML_UNUSED_VARS(DKQ, DV);
++    return false;
++#endif // GGML_CUDA_FA_SM72_SPLIT_DV
++}
++
+ static __host__ int ggml_cuda_fattn_mma_get_nstages(const int DKQ, const int DV, const int ncols1, const int ncols2, const int cc) {
+     return cp_async_available(cc) && ncols2 >= 2 ? ggml_cuda_fattn_mma_get_nstages_target(DKQ, DV, ncols1*ncols2, cc) : 0;
+ }
+@@ -613,6 +624,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+     constexpr int stride_tile_K = swz ? nbatch_K2 : nbatch_K2 + 4;
+     constexpr int stride_tile_V = V_is_K_view ? stride_tile_K : (swz ? nbatch_V2 : nbatch_V2 + 4);
+ 
++    constexpr bool split_DV = ggml_cuda_fattn_mma_get_split_DV(DKQ, DV);
++
+     const int k_VKQ_0 = kb0 * nbatch_fa;
+ #if defined(TURING_MMA_AVAILABLE)
+     T_C_KQ KQ_C[nbatch_fa/(np*(cols_per_warp == 8 ? T_C_KQ::I : T_C_KQ::J))];
+@@ -884,6 +897,19 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+             }
+         }
+ 
++#ifdef GGML_CUDA_FA_SM72_SPLIT_DV
++        if constexpr (split_DV) {
++            // The accumulators contain values from both warps of a pair so both must use the same maximum.
++            float * tile_max = (float *) (tile_mask + ncols1*(nbatch_fa + 8));
++            tile_max[threadIdx.y*cols_per_warp + T_C_KQ::get_i(threadIdx.x & 2)] = KQ_max_new[(threadIdx.x & 2) / 2];
++            __syncthreads();
++#pragma unroll
++            for (int col = 0; col < cols_per_thread; ++col) {
++                KQ_max_new[col] = fmaxf(KQ_max_new[col], tile_max[(threadIdx.y ^ 1)*cols_per_warp + T_C_KQ::get_i(2*col)]);
++            }
++        }
++#endif // GGML_CUDA_FA_SM72_SPLIT_DV
++
+         static_assert(nbatch_fa % (np*T_C_KQ::J) == 0, "bad loop size");
+ #pragma unroll
+         for (int k0 = 0; k0 < nbatch_fa; k0 += np*T_C_KQ::J) {
+@@ -966,7 +992,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+         const half2 KQ_max_scale_h2 = make_half2(
+             KQ_max_scale[(threadIdx.x / 2) % 2], KQ_max_scale[(threadIdx.x / 2) % 2]);
+ #pragma unroll
+-        for (int i = 0; i < (DVp/2)/T_C_VKQ::J; ++i) {
++        for (int i = 0; i < (DVp/(split_DV ? 4 : 2))/T_C_VKQ::J; ++i) {
+ #pragma unroll
+             for (int l = 0; l < T_C_VKQ::ne; ++l) {
+                 VKQ_C[i].x[l] *= KQ_max_scale_h2;
+@@ -989,6 +1015,25 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+         }
+     }
+ 
++#ifdef GGML_CUDA_FA_SM72_SPLIT_DV
++    T_B_VKQ B_pair[split_DV ? nbatch_fa/(np*2*T_B_VKQ::J) : 1]; // KQ for the KV rows of the other warp of the pair.
++    if constexpr (split_DV) {
++        static_assert(np % 2 == 0, "bad np");
++        static_assert(sizeof(T_B_VKQ) == 16, "bad tile size");
++        constexpr int nB = nbatch_fa/(np*2*T_B_VKQ::J);
++        half2 * tile_B = (half2 *) ((float *) (tile_mask + ncols1*(nbatch_fa + 8)) + nwarps*cols_per_warp);
++#pragma unroll
++        for (int k = 0; k < nB; ++k) {
++            ggml_cuda_memcpy_1<16>(tile_B + ((threadIdx.y*nB + k)*warp_size + threadIdx.x)*T_B_VKQ::ne, B[k].x);
++        }
++        __syncthreads();
++#pragma unroll
++        for (int k = 0; k < nB; ++k) {
++            ggml_cuda_memcpy_1<16>(B_pair[k].x, tile_B + (((threadIdx.y ^ 1)*nB + k)*warp_size + threadIdx.x)*T_B_VKQ::ne);
++        }
++    }
++#endif // GGML_CUDA_FA_SM72_SPLIT_DV
++
+     if constexpr (nstages > 1) {
+         static_assert(!use_sparse, "sparse gather not implemented for multi-stage loading");
+         static_assert(!V_is_K_view, "K data reuse not implemented multi-stage loading");
+@@ -1057,8 +1102,29 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
+         }
+ #else // Volta
+         constexpr int i0_stride = 2*T_C_VKQ::J;
++#ifdef GGML_CUDA_FA_SM72_SPLIT_DV
++        if constexpr (split_DV) {
++            // Each warp only works on one half of the loaded V columns but on the KV rows of both warps.
++            static_assert(nbatch_V2 == 2*ggml_cuda_fattn_mma_get_nbatch_combine(DKQ, DV, ncols), "bad nbatch_combine");
++            const int i0_half = (threadIdx.y & 1)*nbatch_V2;
++#pragma unroll
++            for (int i = 0; i < nbatch_V2; i += i0_stride) {
++#pragma unroll
++                for (int k00 = 0; k00 < nbatch_fa; k00 += np*T_A_VKQ::I) {
+ #pragma unroll
+-        for (int i_VKQ_0 = i0_start; i_VKQ_0 < i0_stop; i_VKQ_0 += i0_stride) {
++                    for (int ipair = 0; ipair < 2; ++ipair) {
++                        const int k0 = k00 + ((threadIdx.y % np) ^ ipair)*T_A_VKQ::I;
++
++                        T_A_VKQ A;
++                        load_ldmatrix_swizzled<stride_tile_V>(A, tile_V, tile_V_offset_i + k0*stride_tile_V + (i0_half + i)/2);
++                        mma(VKQ_C[(i0_start/2 + i)/i0_stride], ipair == 0 ? B[k00/(np*T_A_VKQ::I)] : B_pair[k00/(np*T_A_VKQ::I)], A);
++                    }
++                }
++            }
++        }
++#endif // GGML_CUDA_FA_SM72_SPLIT_DV
++#pragma unroll
++        for (int i_VKQ_0 = i0_start; i_VKQ_0 < (split_DV ? i0_start : i0_stop); i_VKQ_0 += i0_stride) {
+             static_assert(nbatch_fa % (np*T_A_VKQ::I) == 0, "bad loop size");
+             static_assert(2*T_B_VKQ::J == T_A_VKQ::I, "bad tile sizes");
+ #pragma unroll
+@@ -1294,6 +1360,8 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+     static_assert(nwarps * (cols_per_warp/ncols2) % ncols1 == 0, "bad nwarps");
+ 
+     constexpr bool swz = ggml_cuda_fattn_mma_get_swizzled(DKQ, DV, ncols);
++    constexpr bool split_DV = ggml_cuda_fattn_mma_get_split_DV(DKQ, DV);
++
+     constexpr int stride_tile_Q = DKQp/2 + 4;
+     constexpr int stride_tile_K = swz ? nbatch_K2 : nbatch_K2 + 4;
+     constexpr int stride_tile_V = V_is_K_view ? stride_tile_K : (swz ? nbatch_V2 : nbatch_V2 + 4);
+@@ -1314,7 +1382,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+ #elif defined(AMD_WMMA_AVAILABLE)
+     T_C_VKQ VKQ_C[                                      DVp/(2*T_C_VKQ::J)];
+ #else // Volta
+-    T_C_VKQ VKQ_C[                                      DVp/(2*T_C_VKQ::J)];
++    T_C_VKQ VKQ_C[                 DVp/((split_DV ? 4 : 2)*T_C_VKQ::J)];
+ #endif // defined(TURING_MMA_AVAILABLE)
+ 
+     float KQ_rowsum[cols_per_thread] = {0.0f};
+@@ -1612,7 +1680,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+         const int col = (threadIdx.x / 2) % 2;
+         const half2 KQ_max_scale_h2 = make_half2(KQ_max_scale[col], KQ_max_scale[col]);
+ #pragma unroll
+-        for (int i = 0; i < (DVp/2)/T_C_VKQ::J; ++i) {
++        for (int i = 0; i < (DVp/(split_DV ? 4 : 2))/T_C_VKQ::J; ++i) {
+ #pragma unroll
+             for (int l = 0; l < T_C_VKQ::ne; ++l) {
+                 VKQ_C[i].x[l] *= KQ_max_scale_h2;
+@@ -1771,6 +1839,9 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+ 
+ #pragma unroll
+     for (int k00 = 0; k00 < DVp/2; k00 += nbatch_combine) {
++        // With split DV the warps of a pair hold alternating batches of nbatch_combine values.
++        const int split_owner = (k00/nbatch_combine) % 2;
++        const int k00_reg     = split_DV ? (k00/(2*nbatch_combine))*nbatch_combine : k00;
+         if constexpr (cols_per_warp == 8) {
+             static_assert(std::is_same_v<decltype(T_C_VKQ::x), half2[T_C_VKQ::ne]>, "bad VKQ type");
+             const int jc_cwd = threadIdx.y*T_B_KQ::I + T_B_KQ::get_i(-1); // jc combine write data
+@@ -1791,12 +1862,15 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+                 if constexpr (T_C_VKQ::dl == DATA_LAYOUT_I_MAJOR) {
+ #pragma unroll
+                     for (int k1 = 0; k1 < nbatch_combine; k1 += T_C_VKQ::J) {
++                        if (split_DV && threadIdx.y % 2 != split_owner) {
++                            continue;
++                        }
+ #pragma unroll
+                         for (int l = 0; l < T_C_VKQ::ne; ++l) {
+                             const int j = j0 + T_C_VKQ::get_i(l);
+                             const int k = k1 + T_C_VKQ::get_j(l);
+ 
+-                            tile_Q[j*tile_stride + k] = VKQ_C[(k00 + k1)/T_C_VKQ::J].x[l];
++                            tile_Q[j*tile_stride + k] = VKQ_C[(k00_reg + k1)/T_C_VKQ::J].x[l];
+                         }
+                     }
+                 } else {
+@@ -1875,7 +1949,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
+ 
+                         float2 dstk_val = make_float2(0.0f, 0.0f);
+ #pragma unroll
+-                        for (int ip = 0; ip < np; ++ip) {
++                        for (int ip = split_DV ? split_owner : 0; ip < np; ip += split_DV ? 2 : 1) {
+                             const float KQ_crs = np == 1 ? 1.0f : meta_j[ip*cols_per_warp * tile_stride + 0];
+                             const float2 dstk_val_add = __half22float2(tile_Q[(jc_tile_K + ip*cols_per_warp) * tile_stride + k]);
+                             dstk_val.x += dstk_val_add.x*KQ_crs;
+@@ -2220,6 +2294,17 @@ void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context & ctx,
+     const size_t nbytes_shared_total = std::max(nbytes_shared_combine, Q_in_reg ?
+         std::max(nbytes_shared_Q,  nbytes_shared_KV + nbytes_shared_mask) :
+                  nbytes_shared_Q + nbytes_shared_KV + nbytes_shared_mask);
++#ifdef GGML_CUDA_FA_SM72_SPLIT_DV
++    // KQ maximum and KQ exchange between pairs of warps, located after the mask.
++    static_assert(!ggml_cuda_fattn_mma_get_split_DV(DKQ, DV) || !bias_indexed, "bias not supported with split DV");
++    const int np_split = nwarps*cols_per_warp/ncols;
++    const size_t nbytes_shared_split = ggml_cuda_fattn_mma_get_split_DV(DKQ, DV) ?
++        nwarps*cols_per_warp*(sizeof(float) + (nbatch_fa/np_split)*sizeof(ggml_fp16_t)) : 0;
++    GGML_ASSERT(nbytes_shared_split == 0 || !Q_in_reg);
++    const size_t nbytes_shared_total_split = std::max(nbytes_shared_total, nbytes_shared_Q + nbytes_shared_KV + nbytes_shared_mask + nbytes_shared_split);
++#else
++    const size_t nbytes_shared_total_split = nbytes_shared_total;
++#endif // GGML_CUDA_FA_SM72_SPLIT_DV
+ 
+     float logit_softcap;
+     memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
+@@ -2242,7 +2327,7 @@ void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context & ctx,
+ 
+                 static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+                 if (!shared_memory_limit_raised[id]) {
+-                    CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total));
++                    CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total_split));
+                     shared_memory_limit_raised[id] = true;
+                 }
+             } else {
+@@ -2251,7 +2336,7 @@ void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context & ctx,
+ 
+                 static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+                 if (!shared_memory_limit_raised[id]) {
+-                    CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total));
++                    CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total_split));
+                     shared_memory_limit_raised[id] = true;
+                 }
+             }
+@@ -2263,7 +2348,7 @@ void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context & ctx,
+ 
+             static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+             if (!shared_memory_limit_raised[id]) {
+-                CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total));
++                CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total_split));
+                 shared_memory_limit_raised[id] = true;
+             }
+         }
+@@ -2274,14 +2359,14 @@ void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context & ctx,
+ 
+         static bool shared_memory_limit_raised[GGML_CUDA_MAX_DEVICES] = {false};
+         if (!shared_memory_limit_raised[id]) {
+-            CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total));
++            CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel), cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total_split));
+             shared_memory_limit_raised[id] = true;
+         }
+     }
+ 
+     const bool async_kv_preload = nstages == 2 && !use_sparse;
+     launch_fattn<DV, ncols1, ncols2, T_K, T_V>
+-        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa, true, true, true, use_sparse, warp_size_host, async_kv_preload);
++        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total_split, nbatch_fa, true, true, true, use_sparse, warp_size_host, async_kv_preload);
+ }
+ 
+ template <int DKQ, int DV, int ncols1, int ncols2, ggml_type type_K = GGML_TYPE_F16, ggml_type type_V = GGML_TYPE_F16>
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index 2460f38..87b1b94 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -1017,7 +1017,7 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+             return BEST_FATTN_KERNEL_TILE;
+         }
+         // tensor cores are only faster for sufficiently large matrices, from 64 columns, grouped Q heads count as columns
+-        if (volta_mma_available(cc) || turing_mma_available(cc)) {
++        if (volta_fattn_mma_available(cc) || turing_mma_available(cc)) {
+             return Q->ne[1]*ggml_cuda_flash_attn_ext_mma_f16_get_ncols2(cc, dst) >= 64 ? BEST_FATTN_KERNEL_MMA_F16 : BEST_FATTN_KERNEL_TILE;
+         }
+     }
+@@ -1108,6 +1108,16 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
+     // the tile kernel for DKQ=576 only has the ncols2 = 4 and 16 variants
+     const best_fattn_kernel tile_kernel = Q->ne[0] == 576 && gqa_ratio % 4 != 0 ? BEST_FATTN_KERNEL_NONE : BEST_FATTN_KERNEL_TILE;
+ 
++#ifdef GGML_CUDA_FA_SM72_MMA
++    // Experimental: on Xavier only the large batches move to the mma kernel, the selection for small batches is unchanged.
++    // Tiles of less than 32 columns have no device code, so the number of columns has to be the one that is launched:
++    //     head sizes 192, 320 and 576 choose ncols2 on their own in ggml_cuda_flash_attn_ext_mma_f16_switch_head_size and are left out.
++    if (ggml_cuda_highest_compiled_arch(cc) == 720 && GGML_CUDA_CC_IS_NVIDIA(cc) &&
++            Q->ne[0] != 40 && Q->ne[0] != 72 && Q->ne[0] != 192 && Q->ne[0] != 320 && Q->ne[0] != 576 && Q->ne[1] * ncols2 > 16) {
++        return BEST_FATTN_KERNEL_MMA_F16;
++    }
++#endif // GGML_CUDA_FA_SM72_MMA
++
+     if (volta_mma_available(cc) && Q->ne[0] != 40 && Q->ne[0] != 72) {
+         if (can_use_vector_kernel && Q->ne[1] * ncols2 <= 2) {
+             return BEST_FATTN_KERNEL_VEC;

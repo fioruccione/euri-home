@@ -1,0 +1,15 @@
+[Unit]
+Description=Gemma 4 26B llama-server (porta 8081, solo locale)
+After=network-online.target
+Wants=network-online.target
+Conflicts=lfm2-serve.service
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=@BASE@/llama.cpp/build/bin:/usr/local/cuda-12.2/lib64:/usr/local/cuda-12.2/compat
+ExecStart=@BASE@/llama.cpp/build/bin/llama-server -m @BASE@/modelli/gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf --host 127.0.0.1 --port 8081 -ngl 99 -c 32768 -np 2 --cache-ram 1024 --ctx-checkpoints 3 --threads 6 --jinja -md @BASE@/modelli/mtp-gemma-4-26B-A4B-it-qat-Q8_0.gguf --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-ngl 99
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

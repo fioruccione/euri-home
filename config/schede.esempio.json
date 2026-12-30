@@ -1,0 +1,113 @@
+{
+ "versione": 1,
+ "schede": [
+  {
+   "id": "anti_distacco",
+   "nome": "Anti-distacco",
+   "parole": [
+    "anti ?distacc[oh]\\w*"
+   ],
+   "funzione": [
+    {
+     "testo": "e' un'automazione di Home Assistant, diversa dal salvavita: se il prelievo resta alto mette in pausa la lavastoviglie.",
+     "origine": "configurazione",
+     "verificato": "2026-01-10",
+     "fatti": [
+      {
+       "id": "ls.kind",
+       "subject": "load_shedding",
+       "predicate": "is_a",
+       "object": "home_assistant_automation"
+      },
+      {
+       "id": "ls.not_breaker",
+       "subject": "load_shedding",
+       "predicate": "different_from",
+       "object": "residual_current_breaker"
+      },
+      {
+       "id": "ls.dw",
+       "subject": "load_shedding",
+       "predicate": "pauses",
+       "object": "dishwasher",
+       "when": [
+        "high_grid_import"
+       ]
+      }
+     ]
+    }
+   ],
+   "segnali": [
+    {
+     "livello": "stato",
+     "testo": "un intervento registrato dice che la soglia e' stata superata, non quale apparecchio e' stato fermato.",
+     "origine": "configurazione",
+     "verificato": "2026-01-10"
+    },
+    {
+     "livello": "comando",
+     "testo": "la pausa parte senza una conferma di ritorno.",
+     "origine": "configurazione",
+     "verificato": "2026-01-10"
+    }
+   ],
+   "relazioni": [
+    {
+     "tipo": "causa",
+     "con": "lavastoviglie",
+     "testo": "la mette in pausa.",
+     "origine": "configurazione",
+     "verificato": "2026-01-10",
+     "bersaglio": "lavastoviglie"
+    },
+    {
+     "tipo": "insieme",
+     "con": "sere fredde",
+     "testo": "gli interventi sono piu' frequenti.",
+     "origine": "misura",
+     "verificato": "2026-01-12"
+    }
+   ],
+   "non_noto": [
+    "la potenza a cui il contatore staccherebbe davvero"
+   ],
+   "storico": "interventi registrati dall'8 dicembre",
+   "dipende": {
+    "automation.anti_distacco_contatore": {
+     "nome": "Anti-distacco contatore",
+     "unita": null
+    }
+   },
+   "impronte": {},
+   "esclusioni": [
+    {
+     "con": "lavatrice",
+     "bersaglio": "lavatrice",
+     "testo": "non la ferma e non la fa ripartire.",
+     "origine": "configurazione",
+     "verificato": "2026-01-10"
+    }
+   ],
+   "riscontri": [
+    {
+     "entita": "automation.lavastoviglie_ripresa",
+     "che": "pause comandate",
+     "in_corso": "sta aspettando",
+     "fermata": {
+      "stato": "sensor.lavastoviglie_stato",
+      "conteggio": "sensor.lavastoviglie_minuti",
+      "in_funzione": [
+       "running"
+      ]
+     },
+     "causa": {
+      "id": "load_shedding",
+      "nome": "l'anti-distacco",
+      "di": "dell'anti-distacco"
+     }
+    }
+   ],
+   "semantico": "load_shedding"
+  }
+ ]
+}

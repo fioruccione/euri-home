@@ -1,0 +1,92 @@
+--- a/mmq.cuh
++++ b/mmq.cuh
+@@ -9,6 +9,15 @@
+ #include "unary.cuh"
+ 
+ #include <climits>
++
++#if defined(EURI_4D_AUDIT)
++static __device__ unsigned int euri4d_hits;
++extern "C" __attribute__((visibility("default"))) int euri4d_count();
++extern "C" __attribute__((visibility("default"))) int euri4d_count() {
++    unsigned int n = 0;
++    return cudaMemcpyFromSymbol(&n, euri4d_hits, sizeof(n)) == cudaSuccess ? int(n) : -1;
++}
++#endif
+ #include <cstdint>
+ 
+ typedef void (*ggml_cuda_mmq_load_tiles_t)(const char * __restrict__ x, const char * __restrict__ x_gate, int * x_tile,
+@@ -227,7 +236,7 @@
+ 
+ // has_fusion: x and x_gate are the up and gate weights.
+ // dst is a tensor of type type_dst, offset_dst is the offset of the tile in its values.
+-template <ggml_type type, int J, bool fallback, bool fixup, ggml_prec prec_src1, bool has_fusion>
++template <ggml_type type, int J, bool fallback, bool fixup, ggml_prec prec_src1, bool has_fusion, int dot_J = J>
+ static __device__ __forceinline__ void mul_mat_q_process_tile(
+         const char * __restrict__ x, const char * __restrict__ x_gate, const int offset_x, const int * __restrict__ y,
+         const int * __restrict__ ids_dst, void * __restrict__ dst, const int64_t offset_dst, float * __restrict__ tmp_fixup,
+@@ -243,7 +252,23 @@
+     constexpr int              qk         = ggml_cuda_type_traits<type>::qk;
+     constexpr int              I          = ggml_cuda_mmq_get_I(type, J, fallback, prec_src1);
+     constexpr ggml_cuda_mmq_load_tiles_t load_tiles = ggml_cuda_mmq_get_load_tiles<type, J, fallback, prec_src1, has_fusion>();
+-    constexpr ggml_cuda_mmq_vec_dot_t    vec_dot    = ggml_cuda_mmq_get_vec_dot<type, J, fallback, prec_src1>();
++    constexpr ggml_cuda_mmq_vec_dot_t    vec_dot    = ggml_cuda_mmq_get_vec_dot<type, dot_J, fallback, prec_src1>();
++
++    // J controls shared memory, loads, synchronization and writeback. Only
++    // change the dot loop. Its first 4 accumulators per lane map to j < 8.
++    if constexpr (dot_J != J) {
++        static_assert(type == GGML_TYPE_Q4_0 && J == 32 && dot_J == 8 && !fallback && !fixup && !has_fusion && prec_src1 == GGML_PREC_Q8);
++        static_assert(warp_size == 32 && nwarps == 8 && I == 128);
++        static_assert(ggml_cuda_mmq_get_nthreads(type, dot_J, fallback, prec_src1) == nwarps*warp_size);
++        static_assert(ggml_cuda_mmq_get_I(type, dot_J, fallback, prec_src1) == I);
++        static_assert(ggml_cuda_mmq_get_sram_layout(type, dot_J, fallback, prec_src1) == GGML_CUDA_MMQ_SRAM_LAYOUT_Q4_0);
++        static_assert(ggml_cuda_mmq_get_sram_layout(type, J, fallback, prec_src1) == GGML_CUDA_MMQ_SRAM_LAYOUT_Q4_0);
++        static_assert(ggml_cuda_mmq_get_sram_stride(type, dot_J, fallback, prec_src1) == ggml_cuda_mmq_get_sram_stride(type, J, fallback, prec_src1));
++        static_assert(ggml_cuda_mmq_get_K_vram(type, dot_J, fallback, prec_src1) == ggml_cuda_mmq_get_K_vram(type, J, fallback, prec_src1));
++#if defined(EURI_4D_AUDIT)
++        if (threadIdx.x == 0 && threadIdx.y == 0) atomicAdd(&euri4d_hits, 1u);
++#endif
++    }
+ 
+     extern __shared__ int data_mul_mat_q[];
+     int * tile_y = data_mul_mat_q + J;
+@@ -559,10 +584,35 @@
+         const float * x_scale_tile = x_scale && ids_dst ? x_scale + zt : x_scale;
+ 
+         constexpr bool fixup = false; // All but (potentially) the last iterations write their data to dst rather than the fixup buffer.
+-        mul_mat_q_process_tile<type, J, fallback, fixup, prec_src1, false>
+-            (x, x_gate, offset_x, y + offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup, y_scale_tile,
+-             glu_op, glu_limit, x_scale_tile, gate_scale, stride_row_x, ncols_y, stride_col_dst,
+-             tile_x_i_max, col_high - col_low, kb0_start, kb0_stop, type_dst);
++#if defined(EURI_4D) && defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 720
++        // Block-uniform decision outside the K loop. Exclude K reductions.
++        constexpr bool eligible = type == GGML_TYPE_Q4_0 && J == 32 && !fallback &&
++                                  !has_fusion && prec_src1 == GGML_PREC_Q8;
++        if constexpr (eligible) {
++            const bool small = ids_dst && !tmp_fixup && kb0_start == 0 &&
++                    type_dst == GGML_TYPE_F32 && (ncols_dst == 4096 || ncols_dst == 4064) &&
++                    ((nrows_x == 1408 && blocks_per_ne00.z == 88) ||
++                     (nrows_x == 2816 && blocks_per_ne00.z == 22)) &&
++                    col_high > col_low && col_high - col_low <= 8;
++            if (small) {
++                mul_mat_q_process_tile<type, J, fallback, fixup, prec_src1, false, 8>
++                    (x, x_gate, offset_x, y + offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup, y_scale_tile,
++                     glu_op, glu_limit, x_scale_tile, gate_scale, stride_row_x, ncols_y, stride_col_dst,
++                     tile_x_i_max, col_high - col_low, kb0_start, kb0_stop, type_dst);
++            } else {
++                mul_mat_q_process_tile<type, J, fallback, fixup, prec_src1, false>
++                    (x, x_gate, offset_x, y + offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup, y_scale_tile,
++                     glu_op, glu_limit, x_scale_tile, gate_scale, stride_row_x, ncols_y, stride_col_dst,
++                     tile_x_i_max, col_high - col_low, kb0_start, kb0_stop, type_dst);
++            }
++        } else
++#endif
++        {
++            mul_mat_q_process_tile<type, J, fallback, fixup, prec_src1, false>
++                (x, x_gate, offset_x, y + offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup, y_scale_tile,
++                 glu_op, glu_limit, x_scale_tile, gate_scale, stride_row_x, ncols_y, stride_col_dst,
++                 tile_x_i_max, col_high - col_low, kb0_start, kb0_stop, type_dst);
++        }
+ 
+         kbc += blocks_per_ne00.z;
+         kbc -= fastmodulo(kbc, blocks_per_ne00);

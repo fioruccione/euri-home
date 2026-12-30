@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Attiva la voce – Euri Home</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="icone/euri-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .guida{max-width:560px;margin:0 auto;padding:24px 18px 48px}
+    .guida h1{font-size:26px;line-height:1.2;margin:0 0 8px}
+    .guida h2{font-size:18px;margin:28px 0 8px}
+    .guida ol{padding-left:22px;margin:0}.guida li{margin:0 0 12px}
+    .guida .esito{color:var(--txt);padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--panel);margin:18px 0}
+    .guida li a{color:inherit;font-weight:600}.guida a.vai{display:inline-block;padding:12px 20px;border-radius:14px;background:var(--me);color:#fff;text-decoration:none;font-weight:600}
+    .guida .nota{color:var(--muted);font-size:15px}
+    .guida details{border-top:1px solid var(--line);padding:14px 0}.guida summary{font-size:18px;font-weight:600;cursor:pointer;min-height:32px}
+    .guida details ol{margin-top:12px}
+  </style>
+</head>
+<body>
+  <main class="guida">
+    <h1>Attiva la voce</h1>
+    <p>Si fa una volta sola per ogni dispositivo, collegati al Wi-Fi di casa. Serve perché il browser concede il microfono solo a un indirizzo sicuro.</p>
+    <div class="esito" id="esito" role="status">Controllo questo dispositivo…</div>
+    <div id="passi">
+      <details id="iphone"><summary>iPhone e iPad</summary>
+        <ol>
+          <li>Con Safari, <a href="euri-home.cer">scarica il certificato di Euri</a> e tocca Consenti.</li>
+          <li>Apri Impostazioni, Generali, VPN e gestione dispositivi. Tocca «Euri Home (solo questa casa)» e installalo.</li>
+          <li>Apri Impostazioni, Generali, Info e, in fondo, Attendibilità certificati. Attiva l'interruttore di Euri Home.</li>
+          <li>Torna su questa pagina: il controllo riparte da solo.</li>
+        </ol></details>
+      <details id="android"><summary>Android</summary>
+        <ol>
+          <li>Con Chrome, <a href="euri-home.cer">scarica il certificato di Euri</a>.</li>
+          <li>Nelle Impostazioni cerca «certificato CA», scegli di installarlo dalla memoria del telefono e seleziona <b>euri-home.cer</b>. I nomi dei menu cambiano da un modello all'altro.</li>
+          <li>Android avvisa che la rete potrebbe essere controllata: è il suo messaggio per ogni certificato aggiunto a mano.</li>
+          <li>Torna su questa pagina: il controllo riparte da solo.</li>
+        </ol></details>
+      <details id="mac"><summary>Mac</summary>
+        <ol>
+          <li><a href="euri-home.cer">Scarica il certificato di Euri</a> e aprilo con un doppio clic. Se chiede dove aggiungerlo, scegli il portachiavi «login».</li>
+          <li>Apri Accesso Portachiavi (cercalo con Spotlight), trova «Euri Home (solo questa casa)» e fai doppio clic.</li>
+          <li>Apri la sezione Attendibilità e, alla voce SSL, scegli Fidati sempre. Chiudi la finestra e scrivi la password del Mac.</li>
+          <li>Chiudi del tutto il browser con Cmd+Q, riaprilo e torna su questa pagina.</li>
+        </ol></details>
+      <p class="nota">Il certificato vale solo per l'indirizzo di Euri in questa casa, non per altri siti.</p>
+    </div>
+    <h2>Dopo</h2>
+    <p>Dal nuovo indirizzo entra con il tuo solito PIN, poi sul telefono aggiungi Euri alla schermata Home e togli la vecchia icona. Per parlare tocca il microfono, e toccalo di nuovo quando hai finito.</p>
+    <p class="nota">Chi preferisce solo scrivere può continuare a usare l'indirizzo di sempre.</p>
+  </main>
+  <script type="module" src="telefono.js"></script>
+</body>
+</html>

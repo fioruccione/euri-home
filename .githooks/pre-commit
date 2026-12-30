@@ -1,0 +1,14 @@
+#!/bin/bash
+# Blocca il commit se i file in arrivo sembrano contenere segreti o dati di casa. Mostra solo i nomi, mai i valori.
+male=0
+while IFS= read -r -d '' f; do
+  case "$f" in
+    */profiles.example.json) ;;
+    .githooks/pre-commit) continue;;
+    *profil*.json|*.db|*.db-*|*.kdbx|*.gguf|*.pem|*.key|*api_key|*_token|*.token|.env*) echo "BLOCCATO (tipo di file): $f"; male=1; continue;;
+  esac
+  if git show ":$f" | LC_ALL=C grep -aqE "[\"']pin[\"'][[:space:]]*[:=][[:space:]]*[\"'][0-9]{4,}|login\([\"'][a-z]+[\"'],[[:space:]]*[\"'][0-9]{4,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|Bearer [A-Za-z0-9._-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9_-]{20,}|local_key[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"']{8,}|BEGIN [A-Z ]*PRIVATE KEY"; then
+    echo "BLOCCATO (possibile segreto): $f"; male=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+[ $male = 0 ] || { echo "Commit annullato."; exit 1; }

@@ -1,0 +1,392 @@
+{
+ "_nota": "Casa inventata. Copiala in casa.json e adattala alla tua.",
+ "famiglia": [
+  "Silvio",
+  "Flora",
+  "Renata",
+  "Saverio"
+ ],
+ "nomi": {
+  "admin": "Silvio"
+ },
+ "sinonimi": [
+  "moglie flora",
+  "figlia renata",
+  "figlio saverio"
+ ],
+ "zone": {
+  "soggiorno": {
+   "nome": "soggiorno",
+   "temp": [
+    "climate_attr",
+    "termostato_piano_terra"
+   ],
+   "climate": "termostato_piano_terra",
+   "nel_testo": "soggiorno|salotto|piano terra",
+   "nello_stato": "Termostato piano terra: modalita[^;\\n]*"
+  },
+  "camera_matrimoniale": {
+   "nome": "camera matrimoniale",
+   "temp": [
+    "climate_attr",
+    "valvola_matrimoniale"
+   ],
+   "climate": "valvola_matrimoniale",
+   "nel_testo": "matrimoniale",
+   "nello_stato": "valvola camera matrimoniale=[^;\\n]*"
+  },
+  "camera_saverio": {
+   "nome": "camera di Saverio",
+   "temp": [
+    "climate_attr",
+    "valvola_saverio"
+   ],
+   "climate": "valvola_saverio",
+   "nel_testo": "saverio",
+   "nello_stato": "valvola camera Saverio=[^;\\n]*"
+  },
+  "corridoio": {
+   "nome": "corridoio",
+   "temp": [
+    "climate_attr",
+    "valvola_corridoio"
+   ],
+   "climate": "valvola_corridoio",
+   "nel_testo": "corridoio",
+   "nello_stato": null
+  },
+  "cucina": {
+   "nome": "cucina",
+   "temp": [
+    "sensor",
+    "t_sonda_cucina"
+   ],
+   "climate": null,
+   "nel_testo": "cucina",
+   "nello_stato": null
+  },
+  "garage": {
+   "nome": "garage",
+   "temp": [
+    "sensor",
+    "t_garage"
+   ],
+   "climate": null,
+   "nel_testo": "garage",
+   "nello_stato": "garage Temperatura=[^;\\n]*"
+  },
+  "esterno": {
+   "nome": "esterno",
+   "temp": [
+    "sensor",
+    "t_esterna"
+   ],
+   "climate": null,
+   "nel_testo": "estern",
+   "nello_stato": "[Ee]sterna[^;\\n]*=[^;\\n]*|Meteo:[^\\n]*"
+  }
+ },
+ "alias": {
+  "camere": [
+   "camera_matrimoniale",
+   "camera_saverio"
+  ],
+  "camera da letto": [
+   "camera_matrimoniale"
+  ],
+  "matrimoniale": [
+   "camera_matrimoniale"
+  ],
+  "camera di saverio": [
+   "camera_saverio"
+  ],
+  "saverio": [
+   "camera_saverio"
+  ],
+  "corridoio": [
+   "corridoio"
+  ],
+  "piano di sopra": [
+   "camera_matrimoniale",
+   "camera_saverio",
+   "corridoio"
+  ],
+  "primo piano": [
+   "camera_matrimoniale",
+   "camera_saverio",
+   "corridoio"
+  ],
+  "secondo piano": [
+   "camera_matrimoniale",
+   "camera_saverio",
+   "corridoio"
+  ],
+  "tutto il piano": [
+   "camera_matrimoniale",
+   "camera_saverio",
+   "corridoio"
+  ],
+  "soggiorno": [
+   "soggiorno"
+  ],
+  "salotto": [
+   "soggiorno"
+  ],
+  "cucina": [
+   "cucina"
+  ],
+  "garage": [
+   "garage"
+  ],
+  "esterno": [
+   "esterno"
+  ],
+  "fuori": [
+   "esterno"
+  ],
+  "casa": [
+   "soggiorno",
+   "camera_matrimoniale",
+   "camera_saverio",
+   "cucina"
+  ]
+ },
+ "zone_predefinite": [
+  "camera_matrimoniale",
+  "camera_saverio",
+  "soggiorno",
+  "cucina"
+ ],
+ "zone_notte": [
+  "camera_matrimoniale",
+  "camera_saverio",
+  "corridoio",
+  "soggiorno"
+ ],
+ "zone_racconto_notte": [
+  "corridoio"
+ ],
+ "nomi_nello_stato": [
+  [
+   "Termostato piano terra: ",
+   "Soggiorno, piano terra (termostato del soggiorno): "
+  ],
+  [
+   "Primo piano (termostato WiFi): ",
+   "Primo piano, zona camere (termostato WiFi, non e' il soggiorno): "
+  ]
+ ],
+ "rele_di_portoni": [
+  "Portone garage"
+ ],
+ "home_assistant": {
+  "url": "http://homeassistant.local:8123",
+  "escludi": [
+   "climate.thermostat",
+   "sensor.soggiorno_termostato_piano_terra_external_temperature"
+  ],
+  "piano_senza_termostato": {
+   "nome": "Primo piano (termostato WiFi)",
+   "setpoint": "input_number.soglia_2_piano",
+   "riscaldamento": "input_boolean.riscaldamento_2_piano"
+  },
+  "energia": {
+   "fotovoltaico": "sensor.produzione_fotovoltaico_channel_1_potenza",
+   "rete": "sensor.contatore_rete_channel_1_potenza",
+   "linee": [
+    [
+     "linea prese",
+     "sensor.contatore_linea_prese_potenza_di_fase_a"
+    ],
+    [
+     "linea luci",
+     "sensor.potenza_linea_luci"
+    ]
+   ],
+   "ignora": [
+    "sensor.produzione_fotovoltaico_channel_2_potenza",
+    "sensor.contatore_rete_channel_2_potenza",
+    "sensor.potenza_prese_filtrata",
+    "sensor.climatizzatore_potenza_reale",
+    "sensor.acquario_potenza_reale",
+    "sensor.caminetto_potenza_reale",
+    "sensor.lampada_potenza_reale"
+   ],
+   "portatili": [
+    [
+     "stazione_a",
+     "stazione portatile A (garage)"
+    ],
+    [
+     "stazione_b",
+     "stazione portatile B"
+    ]
+   ]
+  },
+  "oggetti": [
+   {
+    "nome": "Acquario (cantina)",
+    "parole": [
+     "acquario",
+     "pesci"
+    ],
+    "voci": [
+     {
+      "nome": "presa",
+      "entita": "switch.acquario",
+      "tipo": "accesa"
+     },
+     {
+      "nome": "potenza",
+      "entita": "sensor.acquario_potenza",
+      "tipo": "potenza"
+     }
+    ],
+    "non_misurato": [
+     "temperatura dell'acqua"
+    ]
+   },
+   {
+    "nome": "Climatizzatore (cucina)",
+    "parole": [
+     "climatizzator[ei]",
+     "condizionator[ei]"
+    ],
+    "voci": [
+     {
+      "nome": "presa",
+      "entita": "switch.climatizzatore",
+      "tipo": "accesa"
+     },
+     {
+      "nome": "potenza",
+      "entita": "sensor.climatizzatore_potenza",
+      "tipo": "potenza",
+      "attesa_sotto_w": 30
+     }
+    ]
+   },
+   {
+    "nome": "Lavatrice (garage)",
+    "parole": [
+     "lavatrice",
+     "bucato"
+    ],
+    "voci": [
+     {
+      "nome": "stato",
+      "entita": "binary_sensor.lavatrice",
+      "tipo": "accesa"
+     },
+     {
+      "nome": "minuti rimasti",
+      "entita": "sensor.lavatrice_minuti",
+      "tipo": "minuti",
+      "se_acceso": "binary_sensor.lavatrice"
+     }
+    ]
+   },
+   {
+    "nome": "Luci",
+    "parole": [
+     "luc[ei]"
+    ],
+    "gruppo": {
+     "membri": [
+      [
+       "cucina",
+       "switch.luce_cucina"
+      ],
+      [
+       "cantina",
+       "switch.luce_cantina"
+      ],
+      [
+       "terrazza",
+       "light.terrazza"
+      ]
+     ]
+    }
+   },
+   {
+    "nome": "Portone del garage",
+    "parole": [
+     "portone"
+    ],
+    "voci": [
+     {
+      "nome": "rele'",
+      "entita": "switch.portone_garage",
+      "tipo": "rele"
+     }
+    ],
+    "non_misurato": [
+     "se il portone e' aperto o chiuso (il rele' non lo dice)"
+    ]
+   },
+   {
+    "nome": "Telecamere",
+    "parole": [
+     "telecamer[ae]",
+     "movimento"
+    ],
+    "voci": [
+     {
+      "nome": "garage",
+      "entita": "binary_sensor.garage_movimento",
+      "tipo": "movimento",
+      "immagine": "image.garage_ultima_immagine_motion"
+     }
+    ]
+   }
+  ]
+ },
+ "diario": {
+  "eventi": [
+   {
+    "chiave": "anti_distacco",
+    "entita": "automation.anti_distacco_contatore",
+    "nome": "anti-distacco del contatore intervenuto per troppo carico",
+    "parole": [
+     "anti ?-?distacco",
+     "contatore .*(?:scattat|saltat|staccat)",
+     "(?:scattat|saltat)\\w* (?:il|la) (?:contatore|corrente|luce)",
+     "sovraccaric"
+    ],
+    "notevole": 1,
+    "nota": "mette in pausa gli elettrodomestici per non far saltare il contatore; non vuol dire che la corrente sia mancata"
+   },
+   {
+    "chiave": "campanello",
+    "entita": "automation.campanello_hanno_suonato",
+    "nome": "campanello suonato",
+    "parole": [
+     "campanello",
+     "suonat",
+     "citofon"
+    ],
+    "notevole": 4
+   },
+   {
+    "chiave": "lavastoviglie",
+    "entita": "automation.avviso_fine_lavaggio",
+    "contiene": "time_remaining",
+    "nome": "lavastoviglie finita",
+    "parole": [
+     "lavastoviglie"
+    ]
+   },
+   {
+    "chiave": "lavatrice",
+    "entita": "automation.avviso_fine_lavaggio",
+    "contiene": "washing_machine",
+    "nome": "avvisi di fine lavaggio della lavatrice",
+    "parole": [
+     "lavatric",
+     "bucat"
+    ],
+    "nota": "sono avvisi, non bucati: partono anche dopo accensioni di pochi minuti, quindi i bucati veri sono probabilmente meno. Dillo"
+   }
+  ]
+ }
+}

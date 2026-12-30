@@ -1,0 +1,19 @@
+[Unit]
+Description=Euri Home - interfaccia web (porta 8800)
+After=euri-gemma.service ha-casa.service euri-mem.service
+Wants=euri-gemma.service ha-casa.service euri-mem.service
+
+[Service]
+Type=simple
+Environment=EURI_HISTORY_MAX=24 EURI_STORIA_CAR=10000
+Environment="EURI_MODELLO=Gemma 4 26B (Google DeepMind)"
+Environment=STRATA_URL=http://127.0.0.1:8080 CASA_URL=http://127.0.0.1:8899 EURI_SERVICE_HOST=127.0.0.1 EURI_SERVICE_PORT=8800 EURI_MEM_URL=http://127.0.0.1:8810
+Environment=PYTHONPATH=@BASE@/euri-home
+Environment=EURI_CONFIGURA=@BASE@/euri-home/dati/configura EURI_CARTA=@BASE@/euri-home/dati/configura/carta_della_casa.md
+Environment=EURI_CASA=@BASE@/euri-home/config/casa.json
+ExecStart=/usr/bin/bash -c 'exec /usr/bin/python3 -u @BASE@/euri_webapp/service/euri_service.py >> @BASE@/euri_web.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

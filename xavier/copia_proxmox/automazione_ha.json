@@ -1,0 +1,30 @@
+{
+ "alias": "Avviso Proxmox e copia di Euri",
+ "description": "Riceve ogni ora dal Proxmox lo stato del pool archivio e l'eta' dell'ultima copia di Euri. Avvisa se il pool non e' a posto, se la copia ha piu' di 26 ore o se il Proxmox tace da 3 ore.",
+ "mode": "queued",
+ "triggers": [
+  {"trigger": "webhook", "id": "segnale", "webhook_id": "@WEBHOOK@", "allowed_methods": ["POST"], "local_only": true},
+  {"trigger": "time_pattern", "id": "controllo", "minutes": "/15"},
+  {"trigger": "time", "id": "promemoria", "at": "09:00:00"}
+ ],
+ "conditions": [],
+ "actions": [
+  {"variables": {
+    "chi": "{{ trigger.id if trigger.id is defined else 'controllo' }}",
+    "prima": "{{ states('input_text.proxmox_stato') }}",
+    "ore_silenzio": "{{ ((as_timestamp(now()) - (state_attr('input_datetime.proxmox_ultimo_segnale','timestamp') or 0)) / 3600) | round(1) }}"
+  }},
+  {"variables": {
+    "nuovo": "{% if chi == 'segnale' %}{% set d = trigger.json if trigger.json is defined and trigger.json is mapping else {} %}{% set pool = (d.get('pool','sconosciuto') | string | regex_replace('[^A-Za-z ]',''))[:30] %}{% set ns = namespace(p=[]) %}{% if pool != 'ONLINE' %}{% set ns.p = ns.p + ['pool dischi ' ~ pool] %}{% endif %}{% if d.get('copia_ore', 999) | float(999) > 26 %}{% set ns.p = ns.p + ['copia di Euri ferma'] %}{% endif %}{{ ns.p | join(' + ') if ns.p else 'ok' }}{% elif prima != 'in attesa' and ore_silenzio | float(0) > 3 %}nessun segnale dal Proxmox{% else %}{{ prima }}{% endif %}"
+  }},
+  {"if": [{"condition": "template", "value_template": "{{ chi == 'segnale' }}"}],
+   "then": [{"action": "input_datetime.set_datetime", "target": {"entity_id": "input_datetime.proxmox_ultimo_segnale"}, "data": {"timestamp": "{{ as_timestamp(now()) }}"}}]},
+  {"if": [{"condition": "template", "value_template": "{{ nuovo != prima }}"}],
+   "then": [{"action": "input_text.set_value", "target": {"entity_id": "input_text.proxmox_stato"}, "data": {"value": "{{ nuovo }}"}}]},
+  {"condition": "template", "value_template": "{{ nuovo != prima or (chi == 'promemoria' and nuovo not in ['ok','in attesa']) }}"},
+  {"action": "notify.@TELEFONO@", "data": {
+    "title": "{{ 'Proxmox: tutto a posto' if nuovo == 'ok' else 'Proxmox: da controllare' }}",
+    "message": "{% if nuovo == 'ok' and prima == 'in attesa' %}Avviso attivo: pool dischi e copia di Euri sono a posto.{% elif nuovo == 'ok' %}Risolto: {{ prima }}.{% else %}{{ nuovo[0] | upper }}{{ nuovo[1:] }}.{% if 'pool' in nuovo %} Controlla alimentazione e cavo USB della docking.{% endif %}{% endif %}",
+    "data": {"tag": "proxmox-euri"}}}
+ ]
+}

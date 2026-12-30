@@ -1,0 +1,6 @@
+# Restano nel repository privato ma non nella versione pubblica (git archive)
+collaudi/ export-ignore
+xavier/systemd/lfm2-serve.service export-ignore
+xavier/systemd/euri-lfm.service export-ignore
+tests/e2e/prod_path_m1.py export-ignore
+tests/e2e/m2_live_recall.py export-ignore

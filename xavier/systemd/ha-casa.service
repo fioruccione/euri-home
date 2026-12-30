@@ -1,0 +1,16 @@
+[Unit]
+Description=Euri - percezione casa HA (porta 8899)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=EURI_CASA=@BASE@/euri-home/config/casa.json
+Environment=HA_TOKEN_FILE=@BASE@/.strumenti/ha_token
+Environment=CASA_HOST=127.0.0.1
+ExecStart=/usr/bin/bash -c 'exec /usr/bin/python3 -u @BASE@/ha_perception/ha_service.py >> @BASE@/ha_casa.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

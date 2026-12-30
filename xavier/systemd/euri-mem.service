@@ -1,0 +1,21 @@
+[Unit]
+Description=Euri - memoria conversazionale (M1, SOLO 127.0.0.1:8810)
+After=network.target
+# legato al ciclo di vita della web app, ma indipendente: euri-web e' fail-open
+PartOf=euri-web.service
+
+[Service]
+Type=simple
+Environment=EURI_HOME_REPO=@BASE@/euri-home EURI_DATI=@BASE@/euri-home/dati EURI_MEM_PORT=8810
+# M3: pagina dei ricordi con conferma manuale (togliere la riga per spegnerla)
+Environment=EURI_M3=1
+WorkingDirectory=@BASE@/euri-home
+# frasi dubbie: Gemma risponde solo si'/no (togliere la riga = solo regole)
+Environment=EURI_INTENTO_URL=http://127.0.0.1:8080
+Environment=EURI_CASA=@BASE@/euri-home/config/casa.json
+ExecStart=/usr/bin/bash -c 'exec @BASE@/euri-home/.venv/bin/python -u @BASE@/euri-home/euri_home/mem_service.py >> @BASE@/euri-mem.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Euri Home - ingest HA periodico (sola lettura)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=EURI_CASA=@BASE@/euri-home/config/casa.json
+WorkingDirectory=@BASE@/euri-home
+ExecStart=@BASE@/euri-home/.venv/bin/python -m euri_home.cli --dati @BASE@/euri-home/dati --catalogo @BASE@/euri-home/config/sensors.yaml --token-file @BASE@/.strumenti/ha_token acquisisci
+StandardOutput=append:@BASE@/euri-ingest.log
+StandardError=append:@BASE@/euri-ingest.log

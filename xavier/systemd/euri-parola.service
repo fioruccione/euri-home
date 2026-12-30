@@ -1,0 +1,15 @@
+[Unit]
+Description=Euri - voce di Euri (porta 8822, solo locale)
+
+[Service]
+Type=simple
+UMask=0077
+# se la memoria non bastasse, la voce si ferma prima di Gemma
+OOMScoreAdjust=500
+Environment=PYTHONPATH=@BASE@/euri-voce/moduli-parola
+ExecStart=/usr/bin/bash -c 'exec /usr/bin/python3 -B -u @BASE@/euri_webapp/voce/voci.py parola 8822 @BASE@/euri-voce/modelli 4 >> @BASE@/euri_voce.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

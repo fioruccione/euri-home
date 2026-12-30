@@ -1,0 +1,11 @@
+[Unit]
+Description=Euri Home - pianificazione acquisizione (03:30/06:35/09:30/15:30/21:30)
+
+[Timer]
+OnCalendar=*-*-* 03,09,15,21:30:00
+# la notte finisce alle 6:30: cosi' al mattino "stanotte" e' completa
+OnCalendar=*-*-* 06:35:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

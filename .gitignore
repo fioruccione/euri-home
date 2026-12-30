@@ -1,0 +1,57 @@
+# Segreti: mai in git
+profil*.json
+!xavier/euri_webapp/service/profiles.example.json
+*.sessioni
+*.nuovo
+*token*
+!tests/**/*token*.py
+*api_key*
+*.kdbx
+*.pem
+*.key
+.env*
+.strumenti/
+
+# Dati di casa e memoria di Euri
+dati/
+*.db
+*.db-*
+*.db.*
+snapshot*.json
+snapshots/
+
+# Materiale di lavoro, log, modelli
+.lavori/
+*.log
+*.out
+*.gguf
+*.bak*
+backup-*/
+
+# Generati
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+._*
+
+# La casa vera
+config/casa.json
+config/sensors.yaml
+config/installazione.json
+webhook.segreto
+pronti/
+config/schede.json
+
+# Dati della configurazione guidata, registrazioni e modelli locali
+collegamento.json
+bozza.json
+trovati.json
+casa_configurata.json
+carta_della_casa.md
+versioni/
+*.wav
+*.onnx
+*.onnx.data
+*.cer

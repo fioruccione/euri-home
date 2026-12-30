@@ -1,0 +1,15 @@
+[Unit]
+Description=Euri - riconosce la voce (porta 8821, solo locale)
+
+[Service]
+Type=simple
+UMask=0077
+# se la memoria non bastasse, la voce si ferma prima di Gemma
+OOMScoreAdjust=500
+Environment=PYTHONPATH=@BASE@/euri-voce/moduli-ascolto
+ExecStart=/usr/bin/bash -c 'exec /usr/bin/python3 -B -u @BASE@/euri_webapp/voce/voci.py ascolto 8821 @BASE@/euri-voce/modelli 4 >> @BASE@/euri_voce.log 2>&1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

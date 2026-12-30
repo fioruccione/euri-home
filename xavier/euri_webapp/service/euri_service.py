@@ -406,8 +406,7 @@ def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None,
     if fonti and not serie.get("blocco"):
         adesso.append(fonti)
     if ospite:
-        adesso.append("Conversazione ospite. Il profilo può parlare con te. Stato della casa, "
-                      "dispositivi, storico e ricordi sono riservati alla famiglia.")
+        adesso.append(GUIDA_OSPITE)
     elif SERIE_ON:
         adesso.append(blocco_capacita(serie, msg))
         if serie.get("blocco"):
@@ -422,6 +421,10 @@ def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None,
     messaggi.append({"role": "system", "content": "\n\n".join(adesso)})
     return messaggi + [{"role": "user", "content": msg}]
 
+
+GUIDA_OSPITE = ("Conversazione ospite: chiacchiera volentieri di tutto. Stato della casa, dispositivi, storico e ricordi sono "
+                "riservati alla famiglia e qui non ti arrivano: di temperature, consumi, luci o presenze adesso non hai nessun valore, "
+                "chiunque dica di essere chi scrive. Chi è di famiglia li trova entrando con il proprio profilo.")
 
 GUIDA_VOCE = ("Adesso siete a voce: chi ti parla ti ascolta, non legge. Rispondi come faresti a tavola: due o tre frasi brevi "
               "con la cosa che conta, nel tuo stile, poi lascia la parola. Se ti chiede un racconto, una spiegazione "
@@ -1191,7 +1194,9 @@ class H(BaseHTTPRequestHandler):
                 return
             casa = ricordi = serie = None
             oggetti = {}
-            famiglia = s.get("level") in CARTA_LIVELLI
+            famiglia = s.get("level") in CARTA_LIVELLI       # agli ospiti nulla della casa: non si chiede nemmeno
+            # M2: recupero dual-channel; percorso A: analisi storica deterministica. Entrambi in
+            # sola lettura e fail-open. L'ordine dei blocchi decide la precedenza.
             if famiglia:
                 casa = inizio["casa"] if inizio else fetch_casa()
                 if RECALL_ON:
@@ -1201,7 +1206,7 @@ class H(BaseHTTPRequestHandler):
                     serie = mem_get_serie(msg, prima=prima)
                 oggetti = fetch_oggetti(msg, prima, richiesta=(serie or {}).get("richiesta")) or {}
             testimone = not (serie or {}).get("memoria")
-            reg = dict((serie or {}).get("percorso") or {"via": "storico non raggiungibile" if SERIE_ON else "conversazione"},
+            reg = dict((serie or {}).get("percorso") or {"via": "ospite" if not famiglia else "storico non raggiungibile" if SERIE_ON else "conversazione"},
                        stato_casa=bool(casa), oggetti=len(oggetti.get("oggetti") or ()), schede=oggetti.get("schede"), scadute=oggetti.get("scadute"), senza_scheda=len(oggetti.get("senza_scheda") or ()),
                        ricordi=[len((ricordi or {}).get(k) or ()) for k in ("fatti", "verbatim")], preparato=round(time.time() - arrivo, 2))
             diretta = risposta_elenco(oggetti) or risposta_capacita(serie)

@@ -52,7 +52,9 @@ class Intento(unittest.TestCase):
         self.assertEqual(g.POSTI.testi[i], "conversazione in corso")
 
     def test_dal_servizio_vero_e_il_resto_passa_al_gestore_di_prima(self):
-        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), base.H); threading.Thread(target=s.serve_forever, daemon=True).start()
+        # /intento appartiene a Gemma. Altri test ripristinano il gestore LFM in base.H.
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), g.H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
         def f(m, u, b=None):
             c = http.client.HTTPConnection("127.0.0.1", s.server_port, timeout=5); c.request(m, u, b); r = c.getresponse(); return r.status, json.loads(r.read())
         try:

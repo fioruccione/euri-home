@@ -54,8 +54,15 @@ class Prova(unittest.TestCase):
 
     def entra(self, chi): return self.chiama("/api/login", {"profile": chi, "pin": PROVA})[1]["token"]
 
-    def parla(self, t, testo="come va?"):
-        self.assertEqual(self.chiama("/api/voce/inizio", {}, t)[0], 200); x = self.chiama("/api/chat", {"message": testo, "voce": True}, t, crudo=True)[1].decode()
+    def aspetta(self, vero, secondi=10):
+        fine = time.time() + secondi
+        while not vero() and time.time() < fine: time.sleep(.02)
+        self.assertTrue(vero())
+
+    def parla(self, t, testo="come va?", con_calma=False):
+        self.assertEqual(self.chiama("/api/voce/inizio", {}, t)[0], 200)
+        if con_calma: self.aspetta(lambda: any(not a["solo_conversazione"] for a in self.f.anticipi))       # chi parla ci mette qualche secondo: la casa si legge intanto
+        x = self.chiama("/api/chat", {"message": testo, "voce": True}, t, crudo=True)[1].decode()
         return [json.loads(l[6:]) for l in x.split("\n") if l.startswith("data: ")]
 
     def storia(self, t): return [m["content"] for m in self.chiama("/api/storia", t=t)[1]["messaggi"]]
@@ -67,8 +74,7 @@ class Prova(unittest.TestCase):
         self.assertEqual(self.storia(t), []); self.chiama("/api/voce/detto", {"turno": fr[0][0], "frasi": 3}, t); self.assertEqual(self.storia(t), ["come va?", "Tutto bene. In soggiorno ci sono 20.6 gradi. Fuori piove."])
 
     def test_la_risposta_continua_cio_che_e_stato_letto(self):
-        t = self.entra("ada"); self.parla(t); fine = time.time() + 3
-        while len(self.f.anticipi) < 2 and time.time() < fine: time.sleep(.02)
+        t = self.entra("ada"); self.parla(t, con_calma=True); self.aspetta(lambda: any(a["solo_conversazione"] for a in self.f.anticipi))
         a = next(x["messages"] for x in self.f.anticipi if not x["solo_conversazione"]); r = self.f.chieste[-1]; self.assertEqual(r[:len(a) - 1], a[:-1]); self.assertTrue(r[len(a) - 1]["content"].startswith(a[-1]["content"])); self.assertTrue(any(x["solo_conversazione"] for x in self.f.anticipi))
 
     def test_regole_lette_aprendo_la_pagina(self):

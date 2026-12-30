@@ -2,7 +2,7 @@ Euri Home
 Copyright (c) 2025-2026 Stefano Fiorucci
 
 This product includes software derived from Euri
-(https://github.com/fioruccione/euri, commit f59ad17e34966ef9c4a6372648d26b5eaf1aec99),
+(private repository fioruccione/euri, commit f59ad17e34966ef9c4a6372648d26b5eaf1aec99),
 Copyright (c) 2025-2026 Stefano Fiorucci, licensed under the Apache License 2.0.
 
 Modules of euri_core derived from Euri carry a header naming the original file

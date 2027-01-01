@@ -67,6 +67,26 @@ class Precedenza(unittest.TestCase):
         for x in (None, {}, {"blocco": "- Acquario: 16 W"}):
             self.assertIsNone(e.risposta_elenco(x))
 
+    def test_elenco_solo_cio_che_c_e(self):
+        t = lambda *v: e.risposta_elenco({"elenco": ["Lampada"], "insieme": list(v)})
+        self.assertNotIn("In più", t())
+        self.assertIn("In più vedo temperature. Chiedimi", t("temperature"))
+        self.assertIn("In più vedo temperature, riscaldamento, energia elettrica e gas. Chiedimi", t("temperature", "riscaldamento", "energia elettrica", "gas"))
+
+    def test_capacita_di_un_altra_casa(self):
+        r = lambda **c: e.risposta_capacita({"capacita": dict(c, diario=["x"]), "domanda_capacita": True})
+        b = lambda **c: e.blocco_capacita({"capacita": dict(c, diario=["x"]), "blocco": None}, "ciao")
+        studio = r(temperatura=["studio"], riscaldamento=[], consumi=[], valvole=False)
+        self.assertIn("la temperatura (studio)", studio)
+        for assente in ("soggiorno", "camere", "Riscaldamento", "Consumi"): self.assertNotIn(assente, studio)
+        self.assertIn("quanto abbiamo consumato", r(temperatura=[], riscaldamento=[], consumi=["gas"]))
+        self.assertTrue(r(temperatura=[], riscaldamento=[], consumi=[]).startswith("Non ancora"))
+        self.assertIn("non ha ancora dati", b(temperatura=[], riscaldamento=[]))
+        self.assertIn("delle temperature di studio.", b(temperatura=["studio"], riscaldamento=[]))
+        self.assertIn("delle temperature di a e allo storico del riscaldamento di b.", b(temperatura=["a"], riscaldamento=["b"]))
+        qui = r(temperatura=["soggiorno", "camera"], riscaldamento=["soggiorno"], valvole=True)
+        self.assertIn("«com'è andato il riscaldamento in soggiorno negli ultimi 7 giorni?». Nelle camere", qui)
+
     def test_catalogo_irraggiungibile(self):
         vero, e.CASA = e.CASA, e.urlparse("http://127.0.0.1:9")
         try:

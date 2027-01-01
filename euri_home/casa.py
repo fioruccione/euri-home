@@ -16,6 +16,11 @@ import pathlib
 CONFIG = pathlib.Path(__file__).resolve().parents[1] / "config"
 
 
+#: impianti che una casa puo' non avere. Dichiararli assenti e' diverso da un sensore che non risponde:
+#: un impianto che non c'e' non si nomina, una misura che manca si'.
+IMPIANTI = frozenset({"fotovoltaico", "gas", "clima"})
+
+
 def percorso() -> pathlib.Path:
     scelto = os.environ.get("EURI_CASA")
     if scelto:
@@ -41,6 +46,12 @@ def valida(casa: dict) -> dict:
         ignote = [c for c in chiavi if c not in zone]
         if ignote:
             raise ValueError(f"casa: {dove}: zone sconosciute {ignote}")
+    assenti = casa.get("impianti_assenti") or []
+    ignoti = [x for x in assenti if x not in IMPIANTI]
+    if ignoti:
+        raise ValueError(f"casa: impianti_assenti: {ignoti} non riconosciuti, si puo' scrivere {sorted(IMPIANTI)}")
+    if "fotovoltaico" in assenti and ((casa.get("home_assistant") or {}).get("energia") or {}).get("fotovoltaico"):
+        raise ValueError("casa: il fotovoltaico e' fra gli impianti assenti ma ha un sensore in home_assistant.energia")
     return casa
 
 
@@ -50,3 +61,4 @@ def carica(file=None) -> dict:
 
 
 CASA = carica()
+ASSENTI = frozenset(CASA.get("impianti_assenti") or ())

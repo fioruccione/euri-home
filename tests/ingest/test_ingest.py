@@ -174,3 +174,14 @@ def test_raw_retention(tmp_path):
     assert oldest >= NOW - 86400
     assert st._conn.execute("SELECT min(start_ts) FROM samples_hourly").fetchone()[0] < NOW - 2 * 86400
     st.close()
+
+
+def test_un_sensore_che_non_risponde_niente_si_vede(tmp_path):
+    """Il nome sbagliato di un sensore non da' errori in Home Assistant: torna vuoto, e va detto."""
+    st, se = open_store(tmp_path)
+    cat = catalog()
+    finto = dataclasses.replace(next(e for e in cat.entities if e.statistics and e.raw), id="sensor.scritto_male", role="finto")
+    rep = run(se, FakeHA(), dataclasses.replace(cat, entities=(*cat.entities, finto)))
+    assert "sensor.scritto_male" in rep.senza_dati
+    assert "sensor.contatore_rete_channel_1_potenza" not in rep.senza_dati
+    st.close()

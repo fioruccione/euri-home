@@ -150,7 +150,7 @@ def _serie_giorni(rd, catalog, voce, da, a, tz):
     giorni = cs._giorni(da, a)
     if voce == cs.CASA_TOT:
         per = {}
-        for k in ("rete", "fotovoltaico", "immessa"):
+        for k in cs.termini():
             e = catalog.by_role(cs.VOCI[k].ruolo)
             if e is None:
                 return []

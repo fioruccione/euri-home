@@ -171,6 +171,16 @@ class SeriesStore:
             " WHERE entity_id = ? AND scope = ? AND start_ts >= ? AND start_ts < ?"
             " ORDER BY start_ts", (entity_id, s, start, end)).fetchall()
 
+    def ha_dati(self, entity_id: str, *, scope: Scope) -> bool:
+        """C'e' almeno un valore in archivio? Averlo nel catalogo non basta."""
+        s = self._check(scope)
+        return bool(self._conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM samples_hourly WHERE entity_id = :e AND scope = :s AND"
+            " coalesce(mean, min, max, state, sum, change) IS NOT NULL)"
+            " OR EXISTS(SELECT 1 FROM samples_raw WHERE entity_id = :e AND scope = :s AND value IS NOT NULL)"
+            " OR EXISTS(SELECT 1 FROM attr_changes WHERE entity_id = :e AND scope = :s AND value IS NOT NULL)",
+            {"e": entity_id, "s": s}).fetchone()[0])
+
     def attrs(self, entity_id: str, attribute: str, start: float, end: float, *,
               scope: Scope) -> list[tuple[float, str | None]]:
         s = self._check(scope)

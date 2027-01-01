@@ -10,6 +10,8 @@ Principi:
 """
 import os, re, json, urllib.request, urllib.error
 
+import unita
+
 
 def _casa():
     """La casa (stanze, indirizzi, sensori) sta in un file: EURI_CASA, oppure config/ del repository."""
@@ -24,7 +26,10 @@ def _casa():
         return json.load(f)
 
 
-CASA = _casa()["home_assistant"]
+_TUTTO = _casa()
+CASA = _TUTTO["home_assistant"]
+ASSENTI = frozenset(_TUTTO.get("impianti_assenti") or ())       # impianti che in questa casa non ci sono
+_PIANO = CASA.get("piano_senza_termostato") or {}
 
 HA_URL = (os.environ.get("HA_URL") or CASA["url"]).rstrip("/")
 TOKEN_FILE = os.environ.get("HA_TOKEN_FILE", os.path.join(
@@ -37,8 +42,8 @@ TIMEOUT = float(os.environ.get("HA_TIMEOUT", "6"))
 # viene percepito dai segnali AFFIDABILI qui sotto, non da quell'entita'. Override via env.
 EXCLUDE_IDS = set(x.strip() for x in os.environ.get(
     "HA_EXCLUDE_IDS", ",".join(CASA["escludi"])).split(",") if x.strip())
-FP_SETPOINT = os.environ.get("HA_FP_SETPOINT", CASA["piano_senza_termostato"]["setpoint"])   # target reale 1o piano
-FP_HEATING  = os.environ.get("HA_FP_HEATING", CASA["piano_senza_termostato"]["riscaldamento"])  # on/off 1o piano
+FP_SETPOINT = os.environ.get("HA_FP_SETPOINT", _PIANO.get("setpoint"))   # target reale 1o piano
+FP_HEATING  = os.environ.get("HA_FP_HEATING", _PIANO.get("riscaldamento"))  # on/off 1o piano
 
 # Consumo elettrico: ignora le potenze sotto soglia (standby). Dispositivi/rele' accesi: salta i
 # toggle di configurazione (non sono "periferiche accese"). Entrambi configurabili via env.
@@ -55,12 +60,12 @@ class HAError(RuntimeError): pass
 # Energia elettrica: si riconosce l'entita' esatta, mai il nome. Due Shelly si chiamano entrambi
 # "Channel 1 Potenza" (uno sul fotovoltaico, uno sul contatore) ed Euri li scambiava.
 _E = CASA["energia"]
-E_FV = _E["fotovoltaico"]
-E_RETE = _E["rete"]                                           # + prelievo, - immissione
-E_LINEE = [tuple(x) for x in _E["linee"]]                     # (nome, entita')
+E_FV = _E.get("fotovoltaico")
+E_RETE = _E.get("rete")                                           # + prelievo, - immissione
+E_LINEE = [tuple(x) for x in _E.get("linee", ())]                     # (nome, entita')
 # Canali senza pinza collegata (lo zero non e' una misura) e doppioni.
-E_IGNORA = set(_E["ignora"])
-E_PORTATILI = tuple(tuple(x) for x in _E["portatili"])
+E_IGNORA = set(_E.get("ignora", ()))
+E_PORTATILI = tuple(tuple(x) for x in _E.get("portatili", ()))
 _VOCI_PORTATILE = (("photovoltaics_input", "ingresso dal suo pannellino"), ("grid_input", "ricarica dalla rete"),
                    ("direct_current_out", "uscita 12 V"), ("alternating_current_out", "uscita 230 V"))
 
@@ -73,7 +78,13 @@ def _watt(e):
         return None
     if v != v or v in (float("inf"), float("-inf")):
         return None
-    return v * (1000.0 if (a.get("unit_of_measurement") or "").lower() == "kw" else 1.0)
+    return unita.watt(v, a.get("unit_of_measurement"))
+
+
+def _manca(e):
+    """Perche' non c'e' il numero: un sensore collegato per sbaglio si dice, non si confonde con uno spento."""
+    u = ((e or {}).get("attributes") or {}).get("unit_of_measurement")
+    return "non disponibile" if not u or unita.watt(1.0, u) is not None else "sensore sbagliato nella configurazione, misura %s e non una potenza" % u
 
 
 def blocco_energia(by_id):
@@ -81,14 +92,20 @@ def blocco_energia(by_id):
     fv, rete = (_watt(by_id.get(i)) for i in (E_FV, E_RETE))
     linee = [(n, _watt(by_id.get(i))) for n, i in E_LINEE]
     r = []
-    r.append("- Produzione dei pannelli fotovoltaici di casa: " + ("%.0f W" % max(0.0, fv) if fv is not None else "non disponibile"))
+    senza_fv = "fotovoltaico" in ASSENTI
+    if not senza_fv:
+        r.append("- Produzione dei pannelli fotovoltaici di casa: " + ("%.0f W" % max(0.0, fv) if fv is not None else _manca(by_id.get(E_FV))))
     if rete is None:
-        r.append("- Rete elettrica: non disponibile")
+        r.append("- Rete elettrica: " + _manca(by_id.get(E_RETE)))
+    elif senza_fv and rete < -50:            # senza pannelli non si immette niente: il segno e' sbagliato, e con lui il totale
+        r.append("- Rete elettrica: misura non utilizzabile, segna energia immessa ma in casa non ci sono pannelli (verso del sensore da controllare)")
+    elif senza_fv:
+        r.append("- Consumo totale della casa adesso, tutto prelevato dalla rete: %.0f W" % max(0.0, rete))
     elif abs(rete) < 50:
         r.append("- Rete elettrica: scambio quasi nullo (%.0f W)" % abs(rete))
     else:
         r.append("- Rete elettrica: %s %.0f W" % ("si PRELEVANO" if rete > 0 else "si IMMETTONO", abs(rete)))
-    if fv is not None and rete is not None:
+    if fv is not None and rete is not None and not senza_fv:
         r.append("- Consumo totale della casa adesso (pannelli + rete): %.0f W" % max(0.0, fv + rete))
     parti = ["%s %.0f W" % (n, v) for n, v in linee if v is not None]
     if parti:
@@ -285,7 +302,7 @@ def snapshot_casa(states=None):
         spu = (sp.get("attributes", {}) or {}).get("unit_of_measurement") or sys_unit
         fp.append("target(setpoint)=%s" % _u(sp.get("state"), spu))
     if fp:
-        clim.insert(0, CASA["piano_senza_termostato"]["nome"] + ": " + ", ".join(fp)
+        clim.insert(0, _PIANO["nome"] + ": " + ", ".join(fp)
                     + "; le temperature vengono dalle valvole, vicino ai termosifoni")
     b = [LEGENDA, ""]
     aperti_aperti = [x for x in aperti if x.endswith("aperto")]

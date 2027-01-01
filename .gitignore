@@ -40,7 +40,7 @@ __pycache__/
 config/casa.json
 config/sensors.yaml
 config/installazione.json
-webhook.segreto
+*.segreto
 pronti/
 config/schede.json
 

@@ -6,7 +6,7 @@ Gli oggetti si dichiarano a mano in casa.json (home_assistant.oggetti): i nomi d
 import re, unicodedata
 from datetime import datetime, timedelta
 
-import disponibilita, schede_it
+import disponibilita, schede_it, unita
 
 MAX_OGGETTI = 3
 ASSENTE = ("unavailable", "unknown", None, "")
@@ -126,8 +126,11 @@ class Lettore(object):
         n = _num(s)
         if n is None:
             return "%s: non disponibile" % nome
+        u = (self.st[eid].get("attributes") or {}).get("unit_of_measurement")
+        w = n = unita.watt(n, u) if tipo == "potenza" else unita.misura(tipo, n, u)
+        if n is None:
+            return "%s: dato non utilizzabile, il sensore misura in %s" % (nome, u)
         if tipo == "potenza":
-            w = n * (1000 if ((self.st[eid].get("attributes") or {}).get("unit_of_measurement") or "").lower() == "kw" else 1)
             fermo = " (in attesa: ha corrente ma non sta lavorando)" if 0 < w < v.get("attesa_sotto_w", 0) else ""
             return "%s: %.0f W%s" % (nome, w, fermo)
         f, k = _MISURE[tipo]
@@ -168,8 +171,22 @@ def blocco(testo, stati, oggetti, prima=(), adesso=None, richiesta=None):
         let = Lettore(stati, adesso)
         return {"oggetti": [o["nome"] for o in v], "blocco": "\n".join(let.riga(o) for o in v)}
     if richiesta == "inventario" or richiesta is None and chiede_elenco(testo):
-        return {"oggetti": [], "blocco": None, "elenco": [o["nome"] for o in oggetti]}
+        return {"oggetti": [], "blocco": None, "elenco": [o["nome"] for o in oggetti], "insieme": insieme(stati)}
     return {"oggetti": [], "blocco": None}
+
+
+def insieme(stati):
+    """Che cos'altro si legge davvero in questa casa, oltre agli oggetti dichiarati."""
+    classi, clima = set(), False
+    for e in stati:
+        a, eid = e.get("attributes") or {}, e.get("entity_id") or ""
+        if e.get("state") in ASSENTE and not eid.startswith("climate."):
+            continue
+        clima = clima or eid.startswith("climate.")
+        if eid.startswith("sensor."):
+            classi.add(a.get("device_class"))
+    return [n for n, c_e in (("temperature", clima or "temperature" in classi), ("riscaldamento", clima),
+                             ("energia elettrica", bool(classi & {"power", "energy"})), ("gas", "gas" in classi)) if c_e]
 
 
 def entita(oggetti):

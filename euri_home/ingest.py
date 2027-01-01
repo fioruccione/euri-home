@@ -65,10 +65,11 @@ class RunReport:
     errors: dict[str, str] = field(default_factory=dict)
     unit_issues: dict[str, int] = field(default_factory=dict)
     rows: dict[str, int] = field(default_factory=dict)
+    senza_dati: list[str] = field(default_factory=list)   # lette senza errori, ma in archivio non c'e' nessun valore
 
     def as_detail(self, client_stats: dict) -> dict:
         return {"entities_ok": len(self.entities_ok), "errors": self.errors,
-                "unit_issues": self.unit_issues, "rows": self.rows, "ha": dict(client_stats)}
+                "unit_issues": self.unit_issues, "senza_dati": self.senza_dati, "rows": self.rows, "ha": dict(client_stats)}
 
 
 class Ingestor:
@@ -112,6 +113,8 @@ class Ingestor:
                 if ent.statistics:
                     self._statistics(ent, stats_from, now, stat_units.get(ent.id), scope, rep)
                 rep.entities_ok.append(ent.id)
+                if (ent.raw or ent.statistics or ent.attributes) and not self.series.ha_dati(ent.id, scope=scope):
+                    rep.senza_dati.append(ent.id)
             except HAError as exc:
                 rep.errors[ent.id] = str(exc)
         purged = self.series.purge_raw(now - st["raw_retention_days"] * DAY, scope=scope)

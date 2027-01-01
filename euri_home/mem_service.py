@@ -287,14 +287,19 @@ def _rendi_blocco(dati):
 
 
 def _capacita():
-    """Capacità storiche REALI in questo momento (dal catalogo, non dal modello)."""
+    """Capacità storiche REALI in questo momento: nel catalogo, e con almeno un valore in archivio."""
     if CATALOG is None:
         return {}
     zone = sq.ZONE.values()
-    return {"temperatura": [z.nome for z in zone if CATALOG.by_role(z.temp[1]) is not None],
-            "riscaldamento": [z.nome for z in zone
-                              if z.climate and CATALOG.by_role(z.climate) is not None],
-            "consumi": [v.nome for v in cs.VOCI.values() if CATALOG.by_role(v.ruolo) is not None],
+    voluti = {z.temp[1] for z in zone} | {z.climate for z in zone if z.climate} | {v.ruolo for v in cs.VOCI.values()}
+    trovati = [e for e in map(CATALOG.by_role, sorted(voluti)) if e is not None]
+    with _STORE_LOCK:
+        pieni = {e.role for e in trovati if SERIES.ha_dati(e.id, scope=SCOPE)}
+    temp = [z for z in zone if z.temp[1] in pieni]
+    return {"temperatura": [z.nome for z in temp],
+            "riscaldamento": [z.nome for z in zone if z.climate in pieni],
+            "valvole": any(z.temp[0] == "climate_attr" or "valvola" in z.temp[1] for z in temp),
+            "consumi": [v.nome for v in cs.VOCI.values() if v.ruolo in pieni and not cs.assente(v.chiave)],
             "diario": [e["nome"] for e in dr.EVENTI]}
 
 

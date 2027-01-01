@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from euri_core.lang_it.periodi import GIORNI, MESI, leggi
 from euri_core.periodi import Irrisolto, Periodo
+from euri_home.casa import ASSENTI
 
 from . import HOUR, Reader, Window, change_total, day_window, in_giorni
 from .series_query import ROME, e_un_commento
@@ -39,6 +40,19 @@ VOCI = {v.chiave: v for v in (
 )}
 CASA_TOT = "casa"          # calcolata: rete + fotovoltaico - immessa
 NOME_CASA = "consumo elettrico totale della casa"
+#: con quali voci si calcola il consumo della casa, e con che segno
+_SEGNI = {"rete": 1, "fotovoltaico": 1, "immessa": -1}
+
+
+def assente(voce: str) -> bool:
+    """L'impianto in questa casa non c'e' (dichiarato), che e' diverso da un dato che manca."""
+    return {"immessa": "fotovoltaico"}.get(voce, voce) in ASSENTI
+
+
+def termini() -> tuple:
+    return tuple(k for k in _SEGNI if not assente(k))
+
+
 INTERO = 0.95              # quota di ore sotto la quale un giorno è "parziale"
 MAX_ELENCO = 14            # oltre, l'elenco è per settimane
 
@@ -199,14 +213,15 @@ def _riassunto(giorni: list) -> dict:
 
 
 def _somma_casa(per_voce: dict) -> list | None:
-    """Consumo della casa giorno per giorno, solo dove le tre misure sono intere."""
-    if not all(k in per_voce for k in ("rete", "fotovoltaico", "immessa")):
+    """Consumo della casa giorno per giorno, solo dove tutte le misure che servono sono intere."""
+    tt = termini()
+    if not all(k in per_voce for k in tt):
         return None
     out = []
-    for r, f, i in zip(per_voce["rete"], per_voce["fotovoltaico"], per_voce["immessa"]):
-        ok = r["intero"] and f["intero"] and i["intero"]
-        out.append({"giorno": r["giorno"], "intero": ok, "copertura": min(r["copertura"], f["copertura"], i["copertura"]),
-                    "valore": r["valore"] + f["valore"] - i["valore"] if ok else None})
+    for gg in zip(*(per_voce[k] for k in tt)):
+        ok = all(g["intero"] for g in gg)
+        out.append({"giorno": gg[0]["giorno"], "intero": ok, "copertura": min(g["copertura"] for g in gg),
+                    "valore": sum(_SEGNI[k] * g["valore"] for k, g in zip(tt, gg)) if ok else None})
     return out
 
 
@@ -249,6 +264,9 @@ def esegui(series, catalog, scope, r: RichiestaConsumi, now_ts: float, tz_name: 
            "generato_da": "codice deterministico (nessun calcolo del modello)", "risultati": []}
     ora, allora, og = {}, {}, {}
     for k in r.voci:
+        if assente(k):
+            out.setdefault("assenti", []).append(VOCI[k].nome)
+            continue
         ent = catalog.by_role(VOCI[k].ruolo)
         if ent is None:
             out["risultati"].append({"voce": k, "nome": VOCI[k].nome, "disponibile": False})
@@ -259,10 +277,10 @@ def esegui(series, catalog, scope, r: RichiestaConsumi, now_ts: float, tz_name: 
         out["risultati"].append(_voce(k, VOCI[k].nome, ent.canonical_unit, ent.kind, ora[k], allora[k], og[k]))
     casa = _somma_casa(ora)
     if casa is not None:
-        p = [og[k] for k in ("rete", "fotovoltaico", "immessa")]
+        p = [og[k] for k in termini()]
         parz = None
         if all(p) and len({x["fino_alle"] for x in p}) == 1:
-            s = lambda c: None if any(x[c] is None for x in p) else p[0][c] + p[1][c] - p[2][c]
+            s = lambda c: None if any(x[c] is None for x in p) else sum(_SEGNI[k] * x[c] for k, x in zip(termini(), p))
             parz = {"valore": s("valore"), "fino_alle": p[0]["fino_alle"], "intero": all(x["intero"] for x in p),
                     "media_stesse_ore": s("media_stesse_ore"), "giorni_confronto": min(x["giorni_confronto"] for x in p)}
         out["risultati"].insert([x["voce"] for x in out["risultati"]].index("rete"),
@@ -368,7 +386,8 @@ def _breve(iso: str) -> str:
 def rendi(dati: dict) -> str | None:
     ris = [v for v in dati.get("risultati", []) if v.get("disponibile")]
     if not ris:
-        return None
+        return None if not dati.get("assenti") or dati.get("risultati") else (
+            "DATI STORICI DEI CONSUMI: in questa casa l'impianto non c'è, quindi non esiste un dato per: %s." % ", ".join(dati["assenti"]))
     righe = ["DATI STORICI DEI CONSUMI richiesti in questo messaggio, calcolati adesso dal codice sui contatori "
              "registrati in archivio."]
     if dati["n_giorni"] == 1:
@@ -389,7 +408,8 @@ def rendi(dati: dict) -> str | None:
     if "gas" in voci:
         righe.append("- il gas è una stima: manca la lettura del contatore, quindi chiamalo sempre stima;")
     if CASA_TOT in voci:
-        righe.append("- consumo totale della casa = prelievo dalla rete + fotovoltaico - energia immessa; il prelievo è "
+        righe.append("- in questa casa non ci sono pannelli: il consumo totale è quello prelevato dalla rete;" if assente("fotovoltaico")
+                     else "- consumo totale della casa = prelievo dalla rete + fotovoltaico - energia immessa; il prelievo è "
                      "solo la parte presa dalla rete;")
     if voci - {"gas"}:
         righe.append("- il costo dell'elettricità non è registrato;")

@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  errore {k}: {v}")
             for k, v in sorted(rep.unit_issues.items()):
                 print(f"  unità inattesa {k}: {v} valori scartati")
+            for k in rep.senza_dati:
+                print(f"  nessun dato in archivio per {k}: controlla il nome e l'unità in Home Assistant")
             return 0 if rep.status == "ok" else 2
         if args.cmd == "resoconto":
             day = _dt.date.fromisoformat(args.giorno)

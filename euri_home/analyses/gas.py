@@ -35,6 +35,6 @@ def analyse(rd: Reader, w: Window) -> dict:
     day = [r for r in readings if w.start <= r.ts < w.end]
     out["facts"]["letture"] = [{"ora": w.local(r.ts), "valore": r.value, "stato": r.status,
                                 "motivi": list(r.reasons)} for r in day]
-    if not readings:
+    if g and not readings:
         out["notes"].append("Nessuna lettura del contatore del gas: il consumo resta una stima.")
     return out

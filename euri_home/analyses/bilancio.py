@@ -107,8 +107,8 @@ def _voce(rd, catalog, voce, da, a, tz):
     if voce != cs.CASA_TOT:
         e = catalog.by_role(cs.VOCI[voce].ruolo)
         return _ore(rd, e, da, a, tz) if e else []
-    ee = [catalog.by_role(cs.VOCI[k].ruolo) for k in ("rete", "fotovoltaico", "immessa")]
-    return [max(0.0, r + f - i) for r, f, i in zip(*(_ore(rd, e, da, a, tz) for e in ee))] if all(ee) else []
+    tt = cs.termini(); ee = [catalog.by_role(cs.VOCI[k].ruolo) for k in tt]
+    return [max(0.0, sum(cs._SEGNI[k] * v for k, v in zip(tt, vv))) for vv in zip(*(_ore(rd, e, da, a, tz) for e in ee))] if all(ee) else []
 
 
 def _attive(ore, prima):

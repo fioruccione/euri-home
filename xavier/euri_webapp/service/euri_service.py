@@ -164,10 +164,11 @@ def blocco_capacita(serie, msg=""):
     if not cap:
         return ("CAPACITA' ATTUALI: in questo momento lo storico di casa non e' raggiungibile. Puoi "
                 "riferire solo lo stato attuale.")
+    storici = ["allo storico %s di %s" % (n, ", ".join(cap[k])) for k, n in
+               (("temperatura", "delle temperature"), ("riscaldamento", "del riscaldamento")) if cap.get(k)]
     t = ("CAPACITA' ATTUALI (verificate adesso dal sistema; prevalgono su qualsiasi cosa detta prima "
-         "nella conversazione): hai accesso allo storico delle temperature di %s e allo storico del "
-         "riscaldamento di %s." % (", ".join(cap.get("temperatura", [])),
-                                          ", ".join(cap.get("riscaldamento", []))))
+         "nella conversazione): %s." % ("hai accesso " + " e ".join(storici) if storici else
+                                        "lo storico delle temperature e del riscaldamento non ha ancora dati"))
     if _RE_ALTRO_AMBITO.search(msg):        # il limite si nomina solo quando riguarda la domanda
         if not cap.get("consumi"):
             t += " Dei consumi elettrici e del gas hai solo i valori istantanei, non lo storico."
@@ -203,14 +204,20 @@ def risposta_capacita(serie):
     cap = (serie or {}).get("capacita") or {}
     if not (cap and serie.get("domanda_capacita")):
         return None
-    return ("Sì, adesso posso consultare lo storico registrato in casa:\n\n"
-            "- **Temperature**: %s\n- **Riscaldamento**: %s\n%s\n"
-            "Dimmi l'ambiente e il periodo, per esempio «com'è andato il riscaldamento in soggiorno negli "
-            "ultimi 7 giorni?». Nelle camere la temperatura è letta sulla testa della valvola, quindi non "
-            "è quella dell'ambiente." % (", ".join(cap.get("temperatura", [])),
-                                        ", ".join(cap.get("riscaldamento", [])),
-                                        "- **Consumi, giorno per giorno**: %s\n" % ", ".join(cap["consumi"])
-                                        if cap.get("consumi") else "")
+    righe = ["- **%s**: %s\n" % (n, ", ".join(cap[k])) for k, n in (
+        ("temperatura", "Temperature"), ("riscaldamento", "Riscaldamento"), ("consumi", "Consumi, giorno per giorno")) if cap.get(k)]
+    if not righe:
+        return "Non ancora: lo storico di casa è collegato, ma non contiene dati. Per ora posso dirti la situazione di adesso."
+    stanze = cap.get("riscaldamento") or cap.get("temperatura") or ()
+    if stanze:
+        stanza = "in soggiorno" if "soggiorno" in stanze else "(%s)" % stanze[0]
+        invito = "Dimmi l'ambiente e il periodo, per esempio «com'è andat%s %s negli ultimi 7 giorni?»." % (
+            "o il riscaldamento" if cap.get("riscaldamento") else "a la temperatura", stanza)
+    else:
+        invito = "Dimmi il periodo, per esempio «quanto abbiamo consumato ieri?»."
+    return ("Sì, adesso posso consultare lo storico registrato in casa:\n\n" + "".join(righe) + "\n" + invito
+            + (" Nelle camere la temperatura è letta sulla testa della valvola, quindi non è quella dell'ambiente."
+               if cap.get("valvole") else "")
             + ("\nPuoi anche chiedermi «cos'è successo di particolare in casa a dicembre?»." if cap.get("diario") else ""))
 
 
@@ -606,13 +613,19 @@ def fetch_casa(timeout=3):
     return None
 
 
+def _elenca(nomi):
+    nomi = list(nomi)
+    return " e ".join([", ".join(nomi[:-1]), nomi[-1]] if len(nomi) > 1 else nomi)
+
+
 def risposta_elenco(oggetti):
     """"Quali sensori puoi leggere?": risponde il codice, che non ne dimentica nessuno."""
     nomi = (oggetti or {}).get("elenco")
     if not nomi:
         return None
+    altro = oggetti.get("insieme") or ()          # solo cio' che in questa casa si legge davvero
     return ("Posso leggere, senza comandarli, questi:\n\n" + "\n".join("- " + n for n in nomi)
-            + "\n\nIn più vedo temperature, riscaldamento, energia elettrica e gas. Chiedimi pure di uno in particolare.")
+            + "\n\n" + ("In più vedo %s. " % _elenca(altro) if altro else "") + "Chiedimi pure di uno in particolare.")
 
 
 def fetch_oggetti(testo, prima=(), timeout=3, richiesta=None):

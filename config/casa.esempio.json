@@ -388,5 +388,34 @@
     "nota": "sono avvisi, non bucati: partono anche dopo accensioni di pochi minuti, quindi i bucati veri sono probabilmente meno. Dillo"
    }
   ]
+ },
+ "sentinella": {
+  "_nota": "Sensori che possono svegliare la sentinella. modo: subito, raggruppa, registro (solo nel riepilogo). Mai stanze dove si vive ne' persone. conserva: true tiene per 90 giorni luogo e ora dei movimenti, anche a sentinella spenta.",
+  "sensori": [
+   {
+    "id": "image.cortile_ultimo_movimento",
+    "nome": "cortile",
+    "frase": "Movimento in cortile",
+    "come": "orario",
+    "modo": "raggruppa",
+    "conserva": true
+   },
+   {
+    "id": "binary_sensor.portafinestra_contatto",
+    "nome": "portafinestra",
+    "frase": "Portafinestra aperta",
+    "come": "acceso",
+    "modo": "subito",
+    "conserva": true
+   },
+   {
+    "id": "automation.anti_distacco_contatore",
+    "nome": "anti-distacco",
+    "frase": "Anti-distacco intervenuto per troppo carico",
+    "come": "attributo",
+    "attributo": "last_triggered",
+    "modo": "subito"
+   }
+  ]
  }
 }

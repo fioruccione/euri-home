@@ -31,7 +31,7 @@ cp -n config/installazione.esempio.json config/installazione.json
 1. Adapt the synthetic rooms, Home Assistant URL, identities and entity IDs in `casa.json`. Map historical sensors in `sensors.yaml`. The house description approved in the web interface supplements these files. Each new sensor still needs a mapping. The optional `schede.esempio.json` illustrates how to describe equipment.
 2. Store the Home Assistant reading token in `/opt/euri/.strumenti/ha_token` with mode 600. Use the minimum permissions for the desired readings. The scheduled job writes the archive in `dati/`.
 3. Edit `installazione.json`. Set BASE, account and addresses to match your installation. RETE is the allowed household subnet in CIDR notation. Replace all example values before enabling network services.
-4. Prepare [llama.cpp](xavier/cuda/README.md) under `/opt/euri/llama.cpp` and place the main and MTP GGUF files in `/opt/euri/modelli`. Match their filenames to [the model service](xavier/systemd/gemma4-serve.service). Obtain weights separately under the applicable model terms. Check the CUDA library paths for your installation.
+4. Prepare [llama.cpp](xavier/cuda/README.md) under `/opt/euri/llama.cpp` and place the main and MTP GGUF files in `/opt/euri/modelli`. Match their filenames to [the model service](xavier/systemd/gemma4-serve.service). Obtain weights separately under the applicable model terms. Check the CUDA library paths for your installation. The patches in `xavier/cuda` are for the Xavier only. On other hardware use an unpatched llama.cpp and adapt the model service.
 5. The service templates expect `euri_webapp`, `ha_perception` and the configuration module in the layout below. These link commands assume a new installation.
 
 ```sh
@@ -105,6 +105,32 @@ systemctl --user restart euri-web
 ```
 
 Connect from the phone over HTTPS on port 8801. Grant microphone access to the page and use a family profile. A session identifies the logged-in account. Anyone speaking near an active microphone may be heard.
+
+## Add the sentinel (optional)
+
+The sentinel listens to the sensors listed under `sentinella.sensori` in `casa.json` and sends a phone notification through Home Assistant. It works only after a person switches it on, until the time they choose. It reads sensors and cannot control devices. Sensors marked `conserva: true` also keep the place and time of each movement for 90 days, even while the sentinel is off. Tell the people who live there, and leave out living spaces.
+
+Choose a long random webhook ID. Keep it outside the checkout.
+
+```sh
+umask 077
+mkdir -p /opt/euri/sentinella/privato
+ln -s /opt/euri/euri-home/xavier/sentinella/*.py /opt/euri/sentinella/
+python3 -c 'import secrets; print(secrets.token_hex(32))' > /opt/euri/sentinella/privato/webhook
+```
+
+In `installazione.json`, set `WEBHOOK_SENTINELLA_FILE` to `/opt/euri/sentinella/privato/webhook` and `TELEFONO` to the notification service of your phone. Run `prepara.py` again. Create two Home Assistant automations by pasting `pronti/sentinella/automazione_avviso.json` and `automazione_battito.json` into the YAML editor, which accepts JSON. The second one warns you if the sentinel stops while it is on. Then start the service.
+
+```sh
+cp -n pronti/systemd/euri-sentinella.service ~/.config/systemd/user/
+mkdir -p ~/.config/systemd/user/euri-web.service.d
+cp -n pronti/systemd/euri-web.service.d/sentinella.conf ~/.config/systemd/user/euri-web.service.d/
+systemctl --user daemon-reload
+systemctl --user start euri-sentinella
+systemctl --user restart euri-web
+```
+
+Switch it on from the web app and trigger each sensor once. Home Assistant accepts calls to unknown webhooks without an error, so only a notification on the phone proves that the path works. The sentinel is a convenience. Do not use it as an alarm system.
 
 ## Preview limits
 

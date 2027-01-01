@@ -34,6 +34,14 @@ class Promesse(unittest.TestCase):
         self.assertEqual(passa("Va bene. Ti avviso se cambia qualcosa."), "Va bene. \n\n" + ONESTA)
         self.assertEqual(passa("Certo, tengo d'occhio tutto io!"), ONESTA)
 
+    def test_sentinella_resta_ma_si_precisa(self):
+        for t in ("Mi metto subito in modalità \"sentinella\".", "Io resto qui, vigile e pronta a tutto.", "Per ora tutto tranquillo, ma io resto qui con gli occhi (digitali) ben aperti.",
+                  "Sono qui, sempre pronta a scattare non appena succede qualcosa."):
+            self.assertEqual(passa(t), t + "\n\n" + ONESTA, t)
+        for t in ("Non sono in modalità sentinella.", "Tieni gli occhi aperti stasera!", "Io resto qui, vigile, ma guardo la casa solo quando mi scrivi.",
+                  "È passato un vigile.", "Sono qui, goditi la serata!"):
+            self.assertEqual(passa(t), t, t)
+
     def test_testo_normale_identico(self):
         t = "Ciao!\n\n- Soggiorno: 19.0 °C\n- Consumo 1.26 kW\n\nTutto bene? Sì… **ottimo**."
         for n in (1, 2, 7, 500):

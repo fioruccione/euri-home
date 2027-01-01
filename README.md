@@ -22,6 +22,7 @@ This fictional exchange illustrates how Euri carries a time period into a follow
 | [Home configuration](configura/) | An administrator reviews the household description and approves it with a PIN |
 | [Home Assistant reader](xavier/ha_perception/) | Reads current values and device descriptions |
 | [Home archive](euri_home/) | Stores readings, calculates historical summaries and retrieves memories |
+| [Sentinel](xavier/sentinella/) | Optional. While switched on, sends a phone notification when a chosen sensor reports. Keeps a 90-day movement register |
 | [Conversation core](euri_core/) | Memory scope, temporal context and continuity |
 | [Xavier services](xavier/systemd/) | Local Gemma server, Parakeet v3 speech recognition and Paola synthesis |
 
@@ -29,7 +30,7 @@ As you speak, Euri can prepare the stable part of the prompt. After transcriptio
 
 ## Measured on one Xavier
 
-With the optional CUDA patches, one MTP draft and Q4_K_XL weights, the median prefill rate reached **358 tokens/s** on a 4,096-token synthetic prompt. The decode benchmark measured **30.04 tokens/s** with one conversation and **17.13 tokens/s per conversation** with two. These are model-server measurements. Voice latency also depends on the microphone, transcription, conversation history and playback.
+With the optional 3C and 4D CUDA patches, one MTP draft and Q4_K_XL weights, the median prefill rate reached **358 tokens/s** on a 4,096-token synthetic prompt. The decode benchmark measured **30.04 tokens/s** with one conversation and **17.13 tokens/s per conversation** with two. These are model-server measurements. Voice latency also depends on the microphone, transcription, conversation history and playback.
 
 [Read the methodology, numerical limits and build notes](xavier/cuda/README.md)
 

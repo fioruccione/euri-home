@@ -29,7 +29,7 @@ def servizio(ctx, monkeypatch):  # noqa: F811
     monkeypatch.setattr(ms.time, "time", lambda: ORA); monkeypatch.setattr(ms, "INTENTO_URL", "http://finto")
     chieste = []
     def risponde(esito):
-        monkeypatch.setattr(ms, "_significato", lambda t, a=None, p="": chieste.append((t, a)) or (esito if a else "no"))
+        monkeypatch.setattr(ms, "_significato", lambda t, a=None, p="", tema=None: chieste.append((t, a)) or (esito if a else "no"))
         return chieste
     return risponde
 

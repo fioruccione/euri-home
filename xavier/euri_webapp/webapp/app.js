@@ -9,6 +9,8 @@ const chiave = {
   salva: (token, ricordato) => { chiave.togli(); (ricordato ? localStorage : sessionStorage).setItem("euri_token", token); },
   togli: () => { for (const m of [localStorage, sessionStorage]) { m.removeItem("euri_token"); m.removeItem("euri_display"); } },
 };
+// per trovare un ricordo: senza maiuscole ne' accenti
+const piano = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const IRRAGGIUNGIBILE = "Non raggiungo Euri. Controlla di essere sul Wi-Fi di casa; se si sta riavviando, riprova tra un minuto.";
 
 // Testo sempre da textContent, mai da innerHTML
@@ -97,11 +99,14 @@ class EuriApp extends HTMLElement {
       </header>
       <nav id="menu" class="menu" hidden>
         <button id="ricBtn" hidden>Ricordi</button>
+        <button id="senBtn" hidden>Sentinella</button>
+        <button id="movBtn" hidden>Movimenti</button>
         <button id="uteBtn" hidden>Utenti e PIN</button>
         <button id="cfgBtn" hidden>Configura la casa</button>
         <button id="telBtn" hidden>Attiva la voce su questo dispositivo</button>
         <button id="esciBtn">Esci da questo dispositivo</button>
       </nav>
+      <button id="guardia" class="guardia" hidden></button>
       <main id="view"></main>`;
     this.view = this.querySelector("#view");
     this.ricBtn = this.querySelector("#ricBtn");
@@ -109,7 +114,10 @@ class EuriApp extends HTMLElement {
     this.menuBtn = this.querySelector("#menuBtn");
     this.menu = this.querySelector("#menu");
     this.menuBtn.onclick = () => this.pannello ? this.chiudiPannello() : this.apriMenu(this.menu.hidden);
-    this.ricBtn.onclick = () => { this.apriPannello(); this.ricordi(); };
+    this.ricBtn.onclick = () => { this._trova = ""; this.apriPannello(); this.ricordi(); };
+    this.senBtn = this.querySelector("#senBtn"); this.guardia = this.querySelector("#guardia");
+    this.senBtn.onclick = this.guardia.onclick = () => { if (this.pannello) this.chiudiPannello(); this.apriPannello(); this.sentinella(); };
+    this.movBtn = this.querySelector("#movBtn"); this.movBtn.onclick = () => { this.apriPannello(); this.movimenti(7); };
     this.uteBtn.onclick = () => { this.apriPannello(); this.utenti(); };
     this.cfgBtn = this.querySelector("#cfgBtn"); this.cfgBtn.onclick = () => { location.href = "configura/"; };
     this.telBtn = this.querySelector("#telBtn"); this.telBtn.onclick = () => { location.href = "telefono"; };
@@ -163,6 +171,7 @@ class EuriApp extends HTMLElement {
 
   disegnaRicordi(j, errore) {
     const p = this.pannello; const su = p.scrollTop;
+    const scriveva = document.activeElement && document.activeElement.id === "trova" ? document.activeElement.selectionStart : null;
     // chi sta correggendo un testo non deve perderlo a ogni aggiornamento
     if (p.querySelector("textarea") && !errore && j.ricerca && j.ricerca.in_corso) return;
     p.replaceChildren(el("h2", "", "Ricordi"),
@@ -198,16 +207,126 @@ class EuriApp extends HTMLElement {
       });
       az.append(corr, bott(nuovo ? "Non ricordarlo" : "Dimentica", "no", () => this.ricordi({ azione: "rifiuta", id: f.id })));
       s.append(az);
+      s.testo = piano([...s.querySelectorAll("p")].map(x => x.textContent).join(" "));
       return s;
     };
+    // Trova: nasconde le schede che non contengono tutte le parole; non chiede niente al servizio e non tocca chi sta correggendo
+    const gruppi = [], trova = el("input"), esito = el("span", "nota"); esito.setAttribute("role", "status");
+    const filtra = () => {
+      const parole = piano(trova.value).split(/\s+/).filter(Boolean); let n = 0, tutti = 0;
+      this._trova = trova.value;
+      gruppi.forEach(g => {
+        let qui = 0;
+        g.schede.forEach(s => { s.hidden = !parole.every(w => s.testo.includes(w)) && !s.querySelector("textarea"); if (!s.hidden) qui++; });
+        g.titolo.hidden = parole.length > 0 && !qui; if (g.vuoto) g.vuoto.hidden = parole.length > 0;
+        n += qui; tutti += g.schede.length;
+      });
+      esito.textContent = !parole.length ? "" : n ? n + " di " + tutti : "Nessun ricordo con queste parole.";
+    };
+    if ((j.da_confermare || []).length + (j.confermati || []).length > 5) {
+      trova.type = "search"; trova.id = "trova"; trova.value = this._trova || ""; trova.placeholder = "Trova un ricordo"; trova.autocomplete = "off";
+      trova.setAttribute("aria-label", "Trova un ricordo"); trova.oninput = filtra;
+      const r = el("div", "barra"); r.append(trova, esito); p.append(r);
+    }
     const lista = (titolo, voci, nuovo, vuoto) => {
-      p.append(el("h3", "", titolo + (voci.length ? " (" + voci.length + ")" : "")));
-      if (!voci.length) p.append(el("p", "nota", vuoto));
-      voci.forEach(f => p.append(scheda(f, nuovo)));
+      const g = { titolo: el("h3", "", titolo + (voci.length ? " (" + voci.length + ")" : "")), vuoto: voci.length ? null : el("p", "nota", vuoto), schede: voci.map(f => scheda(f, nuovo)) };
+      p.append(g.titolo, ...(g.vuoto ? [g.vuoto] : []), ...g.schede); gruppi.push(g);
     };
     lista("Da confermare", j.da_confermare || [], true, "Niente in attesa.");
     lista("Confermati", j.confermati || [], false, "Ancora nessuno.");
+    filtra();
+    if (scriveva !== null && trova.id) { trova.focus(); trova.setSelectionRange(scriveva, scriveva); }
     p.scrollTop = su;
+  }
+
+  // ---- SENTINELLA : accesa o spenta la vede tutta la famiglia ----
+  async sentinella(corpo) {
+    const qui = this.pannello;
+    let j, errore = "";
+    try {
+      const r = await api("api/sentinella", corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {});
+      if (r.status === 401) { this.logout(); return; }
+      j = await r.json();
+      if (!r.ok) { errore = j.error || "Non riuscito."; j = corpo ? await (await api("api/sentinella")).json() : {}; }
+    } catch { errore = IRRAGGIUNGIBILE; j = {}; }
+    this.striscia(j.sensori === undefined ? null : j);
+    if (!qui || qui !== this.pannello) return;
+    const p = this.pannello;
+    p.replaceChildren(el("h2", "", "Sentinella"));
+    if (errore) { const e = el("div", "err", errore); e.setAttribute("role", "alert"); p.append(e); }
+    if (j.sensori === undefined) return;
+    if (!j.attiva) {
+      p.append(el("p", "nota", "Da accesa controlla " + j.sensori.join(", ") + " e avvisa sul telefono di chi gestisce la casa. Chi è in casa la vede accesa in questa pagina. Si spegne da sola all'ora che scegli."));
+      if (!j.collegata) p.append(el("p", "nota", "In questo momento non riceve i sensori: riprova tra poco."));
+      if (!j.puo) { p.append(el("p", "nota", "La accende un adulto della famiglia.")); return; }
+      const ora = el("input"); ora.type = "time"; ora.value = "02:00"; ora.id = "senOra";
+      const l = el("label", "", "Accesa fino alle "); l.htmlFor = "senOra";
+      const r = el("div", "barra"); r.append(l, ora, bott("Accendi", "ok", () => this.sentinella({ azione: "accendi", fino: ora.value }))); p.append(r);
+    } else {
+      p.append(el("p", "", `Accesa da ${j.chi} fino alle ${j.fino_ora}.`), el("p", "nota", "Controlla " + j.sensori.join(", ") + "."));
+      if (!j.collegata) p.append(el("p", "err", "In questo momento non riceve i sensori."));
+      (j.nota || []).forEach(x => p.append(el("p", "nota", "All'accensione: " + x + ".")));
+      p.append(el("h3", "", "Finora"));
+      if (!j.scatti.length) p.append(el("p", "nota", "Nessuno scatto."));
+      j.scatti.forEach(x => p.append(el("p", "", `${x.nome}: ${x.ore.join(", ")}`)));
+      if (j.puo) { const r = el("div", "azioni"); r.append(bott("Spegni", "no", () => this.sentinella({ azione: "spegni" }))); p.append(r); }
+    }
+    p.append(el("p", "nota", "Non è un antifurto: se mancano corrente o Internet gli avvisi non arrivano."));
+  }
+
+  striscia(j) {
+    if (!j) {                                  // non risponde: se risultava accesa si dice, non si lascia credere che controlli
+      if (!this.guardia.hidden) this.guardia.textContent = "La sentinella non risponde: la casa potrebbe non essere controllata";
+      return;
+    }
+    this.guardia.hidden = !j.attiva;
+    if (j.attiva) this.guardia.textContent = (j.collegata ? "Sentinella accesa fino alle " : "Sentinella accesa ma senza sensori, fino alle ") + j.fino_ora;
+  }
+
+  async guardaSentinella() {
+    clearTimeout(this._sen);
+    if (!chiave.leggi()) return;
+    try {
+      const r = await api("api/sentinella");
+      this.senBtn.hidden = r.status === 401 || r.status === 403 || r.status === 404;
+      this.striscia(r.ok ? await r.json() : null);
+    } catch { this.striscia(null); }
+    this._sen = setTimeout(() => this.guardaSentinella(), 60000);
+  }
+
+  // ---- MOVIMENTI (solo amministratore; lo decide il servizio) ----
+  async movimenti(giorni) {
+    const qui = this.pannello;
+    let j = {}, errore = "";
+    try {
+      const r = await api("api/movimenti?giorni=" + giorni);
+      if (r.status === 401) { this.logout(); return; }
+      j = await r.json();
+      if (!r.ok) errore = j.error || "Non riuscito.";
+    } catch { errore = IRRAGGIUNGIBILE; }
+    if (!qui || qui !== this.pannello) return;
+    const p = this.pannello, barra = el("div", "barra");
+    [7, 30, 90].forEach(n => { const b = bott(n + " giorni", n === giorni ? "ok" : "", () => this.movimenti(n)); b.setAttribute("aria-pressed", String(n === giorni)); barra.append(b); });
+    barra.append(bott("Aggiorna", "", () => this.movimenti(giorni)));
+    p.replaceChildren(el("h2", "", "Movimenti"), el("p", "nota", "Solo luogo e ora, anche a sentinella spenta. Non si sa chi o che cosa fosse. Li vedi soltanto tu."), barra);
+    if (errore || !j.giorni) { const e = el("div", "err", errore || "Non riuscito."); e.setAttribute("role", "alert"); p.append(e); return; }
+    const oggi = new Date();
+    j.giorni.forEach((g, k) => {
+      const d = new Date(g.giorno + "T12:00:00"), nome = d.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
+      p.append(el("h3", "", d.toDateString() === oggi.toDateString() ? "Oggi, " + nome : nome[0].toUpperCase() + nome.slice(1)));
+      const fermi = [], ignoti = [];
+      g.voci.forEach(v => {
+        const n = v.nome[0].toUpperCase() + v.nome.slice(1);
+        if (!v.ore) ignoti.push(v.nome);
+        else if (!v.ore.length) fermi.push(v.nome);
+        else p.append(el("p", "", `${n} (${v.ore.length}): ${v.ore.join(", ")}`));
+      });
+      if (fermi.length) p.append(el("p", "nota", "Niente registrato: " + fermi.join(", ") + "."));
+      if (ignoti.length) p.append(el("p", "nota", "Ancora nessun dato: " + ignoti.join(", ") + "."));
+      if (g.scoperti >= 5) p.append(el("p", "nota", `Per ${g.scoperti} minuti i sensori non arrivavano: può mancare qualcosa.`));
+      if (g.recuperato) p.append(el("p", "nota", "Recuperati in parte dalla memoria di Home Assistant: può mancare qualcosa."));
+    });
+    p.append(el("p", "nota", `Dopo ${j.conservati} giorni si cancellano da soli.`));
   }
 
   // ---- UTENTI E PIN (solo amministratore; lo decide il servizio, non questa pagina) ----
@@ -335,6 +454,8 @@ class EuriApp extends HTMLElement {
   // ---- CHAT ----
   showChat() {
     api("api/ricordi").then(r => { this.ricBtn.hidden = !r.ok; }).catch(() => {});
+    api("api/movimenti?giorni=7").then(r => { this.movBtn.hidden = !r.ok; }).catch(() => {});
+    this.guardaSentinella();
     this.menuBtn.hidden = false;
     this.riprendi();
     this.view.innerHTML = `
@@ -487,6 +608,7 @@ class EuriApp extends HTMLElement {
     chiave.togli();
     this.chiudiPannello(); this.apriMenu(false);
     this.cfgBtn.hidden = this.telBtn.hidden = this.ricBtn.hidden = this.uteBtn.hidden = this.menuBtn.hidden = true;
+    clearTimeout(this._sen); this.senBtn.hidden = this.guardia.hidden = true;
     this.querySelector("#who").textContent = "Home"; this.sel = null;
     this.showLogin();
   }

@@ -22,12 +22,12 @@ import collections, ipaddress, os, re, ssl, sys, json, time, uuid, secrets, thre
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse, quote
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from accessi import Accessi, Errore
 import voce
 from attivita import Attivita
-from promesse import Filtro, senza_promesse
+from promesse import ONESTA, ONESTA_SPENTA, Filtro, senza_promesse
 from tempo import blocco_tempo, giorno_relativo, nega_tempo, nota_date, risposta_tempo, storia_senza_tempo_vecchio
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,6 +52,7 @@ CASA_CONF = _casa()
 STRATA = urlparse(os.environ.get("STRATA_URL", "http://127.0.0.1:8080"))
 ATTIVITA = Attivita(STRATA)
 CASA = urlparse(os.environ.get("CASA_URL", "http://127.0.0.1:8899"))
+SENTINELLA = urlparse(os.environ.get("EURI_SENTINELLA_URL", ""))      # vuoto = la sentinella non c'e'
 MEM = urlparse(os.environ.get("EURI_MEM_URL", "http://127.0.0.1:8810"))
 MEM_TIMEOUT = float(os.environ.get("EURI_MEM_TIMEOUT", "1.5"))
 RECALL_ON = os.environ.get("EURI_RECALL", "1") == "1"      # M2: iniezione recall (reversibile)
@@ -344,7 +345,56 @@ def messaggi_in_anticipo(history, casa, now, carta=None):
     return m
 
 
-def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None, schede=None, scadute=None, fonti=None, carta=None, anticipata=False, a_voce=False, ospite=False):
+def sentinella(dati=None, accendi=None):
+    """Stato della sentinella, oppure accende e spegne. (codice, risposta); (0, {}) se non c'e' o non risponde."""
+    if not SENTINELLA.hostname:
+        return 0, {}
+    c = http.client.HTTPConnection(SENTINELLA.hostname, SENTINELLA.port or 80, timeout=2)
+    try:
+        if accendi is None:
+            c.request("GET", "/stato")
+        else:
+            c.request("POST", "/accendi" if accendi else "/spegni", json.dumps(dati or {}), {"Content-Type": "application/json"})
+        r = c.getresponse(); return r.status, json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return 0, {}
+    finally:
+        c.close()
+
+
+def movimenti(giorni):
+    """Luogo e ora dei movimenti conservati dalla sentinella. (codice, risposta); (0, {}) se non c'e' o non risponde."""
+    c = http.client.HTTPConnection(SENTINELLA.hostname, SENTINELLA.port or 80, timeout=5)
+    try:
+        c.request("GET", "/movimenti?giorni=%d" % giorni); r = c.getresponse(); return r.status, json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return 0, {}
+    finally:
+        c.close()
+
+
+def prossima(ora, adesso=None):
+    """"02:00" -> la prossima volta che l'orologio di casa segna quell'ora."""
+    adesso = datetime.fromtimestamp(adesso or time.time())
+    h, m = (int(x) for x in re.fullmatch(r"(\d{1,2}):(\d{2})", ora or "").groups())
+    t = adesso.replace(hour=h, minute=m, second=0, microsecond=0)
+    return (t if t > adesso else t + timedelta(days=1)).timestamp()
+
+
+def blocco_sentinella(v):
+    """Che cosa e' vero adesso, perche' Euri possa dirsi di guardia senza inventare."""
+    if not v.get("attiva"):
+        return None
+    scatti = "; ".join("%s alle %s" % (x["nome"], ", ".join(x["ore"][-6:])) for x in v.get("scatti") or ())
+    return ("SENTINELLA ACCESA da %s, fino alle %s. Fino a quell'ora la regola che non sorvegli e non avvisi NON vale: sei davvero di guardia, soltanto su questi %d: %s. Se uno "
+            "scatta parte da solo un avviso sul telefono di chi gestisce la casa. L'elenco finisce li': porta d'ingresso, serrature, finestre, stanze e persone NON sono "
+            "controllate, e qualcuno potrebbe contarci. Se ti chiedono di controllare la casa, di' che lo stai gia' facendo, fin quando e su che "
+            "cosa. Il resto della casa lo guardi solo quando ti scrivono. Scattati finora: %s. Chi o che cosa li abbia fatti scattare non si sa.%s" % (
+                v.get("chi"), v.get("fino_ora"), len(v.get("sensori") or ()), ", ".join(v.get("sensori") or ()), scatti or "nessuno",
+                "" if v.get("collegata") else " ATTENZIONE: in questo momento i sensori non arrivano, quindi non stai controllando: dillo."))
+
+
+def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None, schede=None, scadute=None, fonti=None, carta=None, anticipata=False, a_voce=False, ospite=False, guardia=None):
     """Ordine = precedenza crescente: persona, ricordi, conversazione passata, poi cio' che vale
     ADESSO (stato casa, capacita', dati storici) e infine il messaggio dell'utente."""
     serie = serie or {}
@@ -409,6 +459,8 @@ def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None,
         adesso.append(GUIDA_OSPITE)
     elif SERIE_ON:
         adesso.append(blocco_capacita(serie, msg))
+        if guardia and not serie.get("blocco"):
+            adesso.append(guardia)
         if serie.get("blocco"):
             adesso += [serie["blocco"], GUIDA_COMMENTO if serie.get("commento")
                        else GUIDA_PERIODO if serie.get("metrica") == "periodo"
@@ -950,6 +1002,10 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"profile": s["profile"], "display": s["display"], "level": s["level"]})
         if p == "/api/ricordi":
             return self._ricordi("GET")
+        if p == "/api/sentinella":
+            return self._sentinella("GET")
+        if p == "/api/movimenti":
+            return self._movimenti()
         if p == "/api/storia":
             return self._storia()
         if p == "/api/utenti":
@@ -966,6 +1022,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/chat":    return self._chat()
             if p == "/api/chat/stop": return self._chat_stop()
             if p == "/api/ricordi": return self._ricordi("POST")
+            if p == "/api/sentinella": return self._sentinella("POST")
             if p == "/api/utenti":  return self._utenti("POST")
             if p.startswith("/configura/"): return self._configura("POST", p)
             if p == "/api/logout":  return self._logout()
@@ -975,6 +1032,38 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(500, {"error": str(e)})
         return self._json(404, {"error": "not found"})
+
+    # -------------------------------------------------- sentinella
+    def _sentinella(self, metodo):
+        """La vede tutta la famiglia, sempre; la accendono e la spengono gli adulti. Agli ospiti non risulta."""
+        s = get_session(self)
+        if not s: return self._json(401, {"error": "non autenticato"})
+        if s["level"] not in CARTA_LIVELLI: return self._json(403, {"error": "non disponibile per gli ospiti"})
+        if not SENTINELLA.hostname: return self._json(404, {"error": "la sentinella non è installata"})
+        puo = s["level"] in ("admin", "adult")
+        if metodo == "GET":
+            codice, v = sentinella()
+        else:
+            if not puo: return self._json(403, {"error": "la sentinella la accende un adulto"})
+            d = self._read_json(); accendi = d.get("azione") == "accendi"
+            if not accendi and d.get("azione") != "spegni": return self._json(400, {"error": "richiesta non valida"})
+            try:
+                codice, v = sentinella({"chi": s["display"], "fino": prossima(d.get("fino"))} if accendi else {}, accendi)
+            except (AttributeError, TypeError, ValueError):
+                return self._json(400, {"error": "ora non valida"})
+        if not codice: return self._json(503, {"error": "la sentinella non risponde"})
+        return self._json(codice, dict(v, puo=puo))
+
+    def _movimenti(self):
+        """Solo l'amministratore: dagli orari si intuiscono le abitudini di chi e' in casa."""
+        s = get_session(self)
+        if not s: return self._json(401, {"error": "non autenticato"})
+        if s["level"] != "admin": return self._json(403, {"error": "non autorizzato"})
+        if not SENTINELLA.hostname: return self._json(404, {"error": "i movimenti non vengono conservati"})
+        g = re.fullmatch(r"giorni=(7|30|90)", urlparse(self.path).query or "giorni=7")
+        if not g: return self._json(400, {"error": "richiesta non valida"})
+        codice, v = movimenti(int(g.group(1)))
+        return self._json(codice or 503, v if codice == 200 else {"error": "I movimenti non sono disponibili in questo momento."})
 
     # -------------------------------------------------- ricordi (M3)
     def _ricordi(self, metodo):
@@ -1221,8 +1310,9 @@ class H(BaseHTTPRequestHandler):
                 self._testo(diretta, v)
                 self._sse({"done": True, "finish": "stop"})
                 return
+            c_e, guardia = sentinella() if famiglia else (0, {})
             messages = componi_messaggi(s["history"], msg, casa, ricordi, serie, inizio["t"] if inizio else arrivo, oggetti.get("blocco"), oggetti.get("blocco_schede"), oggetti.get("blocco_scadute"),
-                                        provenienza(oggetti, ricordi, s["history"], s["level"] == "guest") if (serie or {}).get("memoria") else None, carta_casa(s["level"]), anticipata=bool(inizio), a_voce=bool(v), ospite=not famiglia)
+                                        provenienza(oggetti, ricordi, s["history"], s["level"] == "guest") if (serie or {}).get("memoria") else None, carta_casa(s["level"]), anticipata=bool(inizio), a_voce=bool(v), ospite=not famiglia, guardia=blocco_sentinella(guardia))
             # cio' che il modello ha visto davvero, non cio' che era disponibile
             reg.update(stato_casa=any("STATO CASA (sola lettura" in m["content"] for m in messages if m["role"] == "system"),
                        messaggi=len(messages), caratteri=sum(len(m["content"]) for m in messages))
@@ -1240,7 +1330,9 @@ class H(BaseHTTPRequestHandler):
             s["upstream"] = up
             resp = up.getresponse()
             finish = None                             # finche' il modello non dice di aver finito
-            filtro = Filtro()                         # frasi intere, senza promesse che non puo' mantenere
+            filtro = Filtro(ONESTA if c_e != 200 else ONESTA_SPENTA if not guardia.get("attiva") else
+                            "La sentinella è accesa fino alle %s e controlla solo: %s." % (guardia.get("fino_ora"), ", ".join(guardia.get("sensori") or ())),
+                            bool(guardia.get("attiva") and guardia.get("collegata")))   # frasi intere, senza promesse che non puo' mantenere
             while True:
                 # interruzione: il flag arriva da /api/chat/stop; i token arrivano ogni ~70ms,
                 # quindi usciamo entro un token. Chiudendo poi l'upstream, lo shim fa STOP.
@@ -1277,7 +1369,7 @@ class H(BaseHTTPRequestHandler):
                 acc += resto
                 self._testo(resto, v)
             if filtro.tolte:
-                sys.stderr.write("[euri-svc] promesse tolte: %d\n" % len(filtro.tolte))
+                sys.stderr.write("[euri-svc] promesse %s: %d\n" % ("precisate" if filtro.di_guardia else "tolte", len(filtro.tolte)))
             # igiene cronologia: niente risposte troncate/degenerate; history limitata
             fatto = True
             scrivi_scambio(msg, acc, finish, arrivo, testimone)

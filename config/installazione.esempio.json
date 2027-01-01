@@ -6,5 +6,6 @@
  "XAVIER_CHIAVE": "ssh-ed25519 CHIAVE-PUBBLICA-DELLO-XAVIER",
  "HA_URL": "http://homeassistant.local:8123",
  "TELEFONO": "mobile_app_il_mio_telefono",
- "WEBHOOK_FILE": "webhook.segreto"
+ "WEBHOOK_FILE": "webhook.segreto",
+ "WEBHOOK_SENTINELLA_FILE": "webhook_sentinella.segreto"
 }

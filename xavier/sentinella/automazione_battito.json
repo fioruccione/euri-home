@@ -1,0 +1,37 @@
+{
+ "alias": "Sentinella di Euri: si è fermata?",
+ "description": "Mentre la sentinella e' accesa lo Xavier manda un battito ogni 5 minuti. Ogni battito fa ripartire l'attesa; se per 15 minuti non ne arriva un altro, avvisa.",
+ "mode": "restart",
+ "triggers": [
+  {
+   "trigger": "webhook",
+   "webhook_id": "@WEBHOOK_SENTINELLA@-battito",
+   "allowed_methods": [
+    "POST"
+   ],
+   "local_only": true
+  }
+ ],
+ "conditions": [],
+ "actions": [
+  {
+   "condition": "template",
+   "value_template": "{{ trigger.json is mapping and trigger.json.get('attiva') == true }}"
+  },
+  {
+   "delay": {
+    "minutes": 15
+   }
+  },
+  {
+   "action": "notify.@TELEFONO@",
+   "data": {
+    "title": "Euri, sentinella",
+    "message": "La sentinella si è fermata: da 15 minuti non dà segni. Da adesso la casa non è controllata.",
+    "data": {
+     "group": "sentinella-euri"
+    }
+   }
+  }
+ ]
+}

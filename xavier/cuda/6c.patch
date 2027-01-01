@@ -1,0 +1,86 @@
+--- a/mmvq.cu
++++ b/mmvq.cu
+@@ -1145,12 +1145,13 @@
+     }
+ }
+ 
++#include <cstdio>
+ // Dedicated MoE multi-token kernel.
+ // Grid: (ceil(nrows_x / c_rows_per_block), nchannels_dst)
+ // Block: (warp_size, ncols_dst) - each warp handles one token independently.
+ // No shared memory reduction needed since each warp works alone.
+ // This kernel has few compiled configurations, so the type of dst is a template parameter.
+-template <ggml_type type, int c_rows_per_block, bool has_fusion, ggml_type type_dst>
++template <ggml_type type, int c_rows_per_block, bool has_fusion, ggml_type type_dst, bool align_pair = false>
+ __launch_bounds__(get_mmvq_mmid_max_batch_for_device<type>()*ggml_cuda_get_physical_warp_size(), 1)
+ static __global__ void mul_mat_vec_q_moe(
+         const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion,
+@@ -1208,14 +1209,42 @@
+     const int      blocks_per_row_x = ncols_x / qk;
+     constexpr int  blocks_per_iter  = vdr * warp_size / qi;
+ 
+-    const uint32_t channel_dst = shared_expert ? 0 : blockIdx.y;
++    uint32_t channel_dst = shared_expert ? 0 : blockIdx.y;
+ 
+     if (token_idx >= ncols_dst) {
+         return;
+     }
+ 
+     ggml_cuda_pdl_sync();
+-    const int32_t id = shared_expert ? 0 : ids[channel_dst + token_idx * ids_stride];
++    int32_t id;
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 720
++    if constexpr (align_pair) {
++        static_assert(type == GGML_TYPE_Q4_0 && type_dst == GGML_TYPE_F32 && !has_fusion && warp_size == 32);
++        if (token_idx == 1) {
++            // Warp 1 only. Lanes 0..7 and 8..15 read the two lists. The upper half
++            // mirrors them to keep a full active warp. Match unique experts first.
++            const unsigned lane = threadIdx.x;
++            const unsigned j = lane & 7u;
++            const int item = ids[j + ((lane >> 3) & 1u)*ids_stride];
++            const unsigned same = __match_any_sync(0xffffffffu, item) & 0xffffu;
++            const bool paired = item >= 0 && (same & 255u) && (same >> 8) && __popc(same)==2;
++            const unsigned free_slots = __ballot_sync(0xffffffffu, !paired);
++            const unsigned dst_bit = 1u << channel_dst;
++            // Fill the holes in rank order to obtain a bijection even with invalid IDs.
++            const int rank0 = __popc(free_slots & (dst_bit-1u));
++            const int rank1 = __popc((free_slots >> 8) & ((1u << j)-1u));
++            const bool take = paired ? (same & dst_bit) != 0 : (free_slots & dst_bit) && rank0==rank1;
++            const unsigned select = (__ballot_sync(0xffffffffu,take) >> 8) & 255u;
++            channel_dst = __ffs(select)-1;
++            id = __shfl_sync(0xffffffffu,item,8+channel_dst);
++        } else {
++            id = ids[channel_dst];
++        }
++    } else
++#endif
++    {
++        id = shared_expert ? 0 : ids[channel_dst + token_idx * ids_stride];
++    }
+     if (id < 0) {
+         // a negative id skips the expert, its rows of the result are zero
+         if (threadIdx.x < c_rows_per_block && (c_rows_per_block == 1 || uint32_t(row0 + threadIdx.x) < nrows_x)) {
+@@ -1343,6 +1372,23 @@
+             stride_channel_x, stride_channel_y, stride_channel_dst,
+             ncols_dst, ids_stride);
+     };
++
++    if constexpr (type == GGML_TYPE_Q4_0) {
++        if (nchannels_dst == 8 && ncols_dst == 2 && ids && ids_stride >= 8 && warp_size == 32 &&
++            !has_fusion && !fusion.shared_up && type_dst == GGML_TYPE_F32 &&
++            ((ncols_x == 2816 && nrows_x == 1408) || (ncols_x == 704 && nrows_x == 2816))) {
++            // One diagnostic per shape and server instance. No benchmark selector.
++            if (ncols_x == 2816) {
++                static const int once = std::fprintf(stderr, "EURI6C_Q4_PAIR_GATE_UP\n");
++                (void) once;
++            } else {
++                static const int once = std::fprintf(stderr, "EURI6C_Q4_PAIR_DOWN\n");
++                (void) once;
++            }
++            launch(mul_mat_vec_q_moe<type, rows_per_block, false, GGML_TYPE_F32, true>, (float *) dst);
++            return;
++        }
++    }
+ 
+     switch (type_dst) {
+         case GGML_TYPE_F32:

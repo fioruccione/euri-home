@@ -16,9 +16,13 @@ In questo esempio inventato Euri mantiene il riferimento a ieri. Il codice Pytho
 
 Mentre parli, Euri può preparare la parte della domanda che conosce già. Parakeet v3 trascrive la voce. Appena il filtro lascia passare una frase completa, Paola può iniziare a sintetizzarla mentre Gemma continua a scrivere. Se interrompi Euri, la pagina comunica fino a che punto hai ascoltato.
 
+## Di notte
+
+Puoi chiedere com’è andata la notte. Il codice confronta i dati con le notti precedenti e Gemma li racconta. La [sentinella](xavier/sentinella/) è facoltativa. La accendi tu fino all’ora che scegli e ti avvisa sul telefono quando si muove qualcosa nei punti indicati. L’amministratore può rivedere i movimenti degli ultimi 90 giorni.
+
 ## Prestazioni
 
-Sul nostro Xavier, Gemma 4 26B-A4B Q4_K_XL con una bozza MTP e le due patch CUDA ha letto un prompt sintetico di 4.096 token a **358 token/s**. Nella prova di scrittura ha prodotto **30,04 token/s** con una conversazione e **17,13 token/s a persona** con due. I tempi del telefono e della voce si aggiungono a quelli del motore.
+Sul nostro Xavier, Gemma 4 26B-A4B Q4_K_XL con una bozza MTP e le patch CUDA 3C e 4D ha letto un prompt sintetico di 4.096 token a **358 token/s**. Nella prova di scrittura ha prodotto **30,04 token/s** con una conversazione e **17,13 token/s a persona** con due. I tempi del telefono e della voce si aggiungono a quelli del motore.
 
 ## Dati di casa
 

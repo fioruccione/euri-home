@@ -1,0 +1,16 @@
+[Unit]
+Description=Euri - sentinella a pulse (SOLO 127.0.0.1:8823)
+After=network.target
+
+[Service]
+Type=simple
+Environment=EURI_CASA=@BASE@/euri-home/config/casa.json HA_PERCEPTION=@BASE@/ha_perception
+# indirizzo segreto del webhook (file leggibile solo dal proprietario) e stato dell'accensione in corso
+Environment=SENTINELLA_WEBHOOK=@BASE@/sentinella/privato/webhook SENTINELLA_STATO=@BASE@/sentinella/privato/stato.json
+WorkingDirectory=@BASE@/sentinella
+ExecStart=/usr/bin/bash -c 'exec @BASE@/euri-home/.venv/bin/python -u @BASE@/sentinella/sentinella.py >> @BASE@/sentinella/privato/registro.log 2>&1'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

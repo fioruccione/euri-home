@@ -45,6 +45,7 @@ from euri_core.recall import recupera                    # noqa: E402
 from euri_core.ricerca_it import aggiungi_sinonimi, chiede_un_ricordo  # noqa: E402
 from euri_core.scope import home_scope                   # noqa: E402
 from euri_home import casa                               # noqa: E402
+from euri_home.analyses import bilancio as bl            # noqa: E402
 from euri_home.analyses import consumi as cs             # noqa: E402
 from euri_home.analyses import diario as dr             # noqa: E402
 from euri_home.analyses import intenti as it            # noqa: E402
@@ -301,14 +302,14 @@ INTENTO_URL = os.environ.get("EURI_INTENTO_URL", "")       # vuoto = solo regole
 INTENTO_TEMPO = float(os.environ.get("EURI_INTENTO_TEMPO", "2.5"))
 
 
-def _significato(testo, argomento=None, prima=""):
+def _significato(testo, argomento=None, prima="", tema=None):
     """Seconda opinione sul significato: "si" | "no" | "non disponibile". Il modello sceglie solo se guardare il
     diario; periodo e numeri restano del codice. Se non risponde in fretta si va avanti come senza."""
     try:
         u = urlparse(INTENTO_URL)
         c = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=INTENTO_TEMPO)
         try:
-            c.request("GET", "/intento?" + urlencode(dict({"testo": testo[:600]}, **({"argomento": argomento, "prima": prima[:300]} if argomento else {}))))
+            c.request("GET", "/intento?" + urlencode(dict({"testo": testo[:600]}, **({"argomento": argomento, "prima": prima[:300]} if argomento else {"tema": tema} if tema else {}))))
             r = c.getresponse(); o = json.loads(r.read() or b"{}")
         finally:
             c.close()
@@ -348,6 +349,12 @@ def _diario(richiesta, adesso):
         dati = dr.esegui(SERIES, CATALOG, SCOPE, richiesta, adesso)
     return {"riconosciuto": True, "commento": False, "metrica": "diario", "zone": [], "anche_adesso": richiesta.generica,
             "blocco": dr.rendi(dati), "dati": dati, "capacita": _capacita()}
+
+
+def _bilancio(richiesta, adesso):
+    with _STORE_LOCK:
+        dati = bl.esegui(SERIES, CATALOG, SCOPE, richiesta, adesso)
+    return {"riconosciuto": True, "commento": False, "metrica": "diario", "zone": [], "blocco": bl.rendi(dati), "dati": dati, "capacita": _capacita()}
 
 
 def _dati_dal(voci):
@@ -432,13 +439,16 @@ def _serie(testo, prima=()):
             return _diario(fatti, adesso)
         racconto, capacita = sq.e_un_commento(testo), sq.e_domanda_di_capacita(testo)
         richiesta = it.tipo(testo, periodo, dr._NOTE)
+        notte = bl.riconosci(testo, adesso) if not racconto and not capacita and not richiesta else None
+        if notte and notte.sicura:
+            return _bilancio(notte, adesso)
         corso = sg.in_corso(prima, adesso) if prima else None
         if not capacita and not richiesta and sg.possibile(testo, corso, adesso):
             return _prosegue(testo, corso, adesso, prima[-1], racconto)
         forse = dr.dubbio(testo, adesso) if INTENTO_URL and not racconto and not capacita and not richiesta else None
-        significato = _significato(testo) if forse else None
+        significato = (_significato(testo, tema="notte") if notte else _significato(testo)) if forse or notte and INTENTO_URL else None
         if significato == "si":
-            return dict(_diario(forse, adesso), significato=significato)
+            return dict(_bilancio(notte, adesso) if notte else _diario(forse, adesso), significato=significato)
         return {"riconosciuto": False, "capacita": _capacita(), "significato": significato, "richiesta": richiesta or "altro",
                 "racconto": racconto, "domanda_capacita": capacita}
     with _STORE_LOCK:

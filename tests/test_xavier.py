@@ -16,3 +16,12 @@ def test_servizi_dello_xavier(cartella, almeno):
     testo = r.stdout.decode(errors="replace")
     assert r.returncode == 0, testo[-3000:]
     assert int(re.search(r"Ran (\d+) test", testo).group(1)) >= almeno
+
+
+def test_sentinella():
+    """Questi sono scritti per pytest; in un processo a parte, perche' i nomi dei moduli sono quelli del servizio."""
+    r = subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=XAVIER / "sentinella", stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, timeout=120)
+    testo = r.stdout.decode(errors="replace")
+    assert r.returncode == 0, testo[-3000:]
+    assert int(re.search(r"(\d+) passed", testo).group(1)) >= 20

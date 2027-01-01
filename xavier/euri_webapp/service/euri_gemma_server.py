@@ -194,13 +194,22 @@ INTENTO = (
     "cultura generale o consigli.")
 
 
+#: una notte o una sera: qui conta anche che cosa facevano le persone in casa, che INTENTO invece esclude
+NOTTE = (
+    "Sei il centralino di un assistente domestico. L'archivio di casa sa com'e' passata una notte o una sera IN CASA: fino a che o"
+    "ra la casa e' rimasta attiva, consumi, campanello, allarmi. Con questo messaggio la persona chiede all'assistente com'e' anda"
+    "ta quella notte o quella sera in casa, che cosa ha notato, che cosa e' successo o hanno combinato, oppure fino a che ora c'er"
+    "a movimento? Rispondi SI o NO. NO se chiede come ha dormito o come sta l'assistente, se racconta qualcosa lei, saluta, parla "
+    "di cibo, programmi, spettacoli, sport o altri luoghi, oppure vuole consigli.")
+
+
 SEGUITO = (
     "Sei il centralino di un assistente domestico. Si sta parlando di: %s. L'archivio di casa contiene le misure registrate su questo argomento. "
     "Con l'ultimo messaggio la persona chiede all'assistente di guardare, mostrare, riassumere, confrontare o usare quelle misure? Rispondi SI o NO. "
     "NO se racconta o commenta qualcosa, ringrazia, saluta, rimanda, cambia argomento, oppure chiede altro (consigli su acquisti, ricerche su Internet, pratiche).")
 
 
-def intento(testo, argomento="", prima=""):
+def intento(testo, argomento="", prima="", tema=""):
     """"SI" | "NO" | None. Una sola parola obbligata dalla grammatica, a temperatura 0: stessa frase, stessa risposta."""
     i = POSTI.presta()
     if i is None:
@@ -209,7 +218,7 @@ def intento(testo, argomento="", prima=""):
         c = http.client.HTTPConnection(base.LLAMA.hostname, base.LLAMA.port or 80, timeout=3)
         try:
             c.request("POST", "/v1/chat/completions", json.dumps({
-                "messages": [{"role": "system", "content": SEGUITO % argomento if argomento else INTENTO}, {"role": "user", "content":
+                "messages": [{"role": "system", "content": SEGUITO % argomento if argomento else NOTTE if tema == "notte" else INTENTO}, {"role": "user", "content":
                     "Messaggio di prima: \u00ab%s\u00bb\nUltimo messaggio: \u00ab%s\u00bb" % (prima, testo) if argomento else "Messaggio: \u00ab%s\u00bb" % testo}],
                 "temperature": 0, "max_tokens": 2, "id_slot": i, "cache_prompt": True, "grammar": 'root ::= "SI" | "NO"',
                 "chat_template_kwargs": {"enable_thinking": False}}).encode("utf-8"), {"Content-Type": "application/json"})
@@ -248,7 +257,7 @@ class H(base.H):
             return self._json(503 if r is None else 200, r)
         if u.path == "/intento":
             q = parse_qs(u.query)
-            r = intento(*((q.get(k) or [""])[0][:n] for k, n in (("testo", 600), ("argomento", 200), ("prima", 300))))
+            r = intento(*((q.get(k) or [""])[0][:n] for k, n in (("testo", 600), ("argomento", 200), ("prima", 300), ("tema", 20))))
             return self._json(200 if r else 503, {"intento": r})
         return super().do_GET()
 

@@ -156,13 +156,16 @@ def _recall(actor, query):
     with _STORE_LOCK:
         rec = recupera(STORE, scope=SCOPE, actor=actor, query=query, cap_verbatim=CAP_VERBATIM)
         superati = RICORDI.turni_superati(actor) if M3_ON else set()
+        impegni = RICORDI.impegni(actor) if M3_ON else []
+    vicini = {i["id"] for i in impegni}
     return {
+        "impegni": impegni,
         "scope": rec.scope, "actor": rec.actor, "query": rec.query,
         "chiede_ricordo": chiede_un_ricordo(query), "knowledge_gap": rec.knowledge_gap, "solo_deduzione": rec.solo_deduzione,
         "fatti": [
             {"id": f.id, "testo": f.testo, "provenienza": f.provenienza, "stato": f.stato,
              "quando": f.quando, "modality": f.modality, "fonte_turno": f.fonte_turno}
-            for f in rec.fatti if f.stato != "da_verificare"     # prima la persona conferma
+            for f in rec.fatti if f.stato != "da_verificare" and f.id not in vicini     # prima la persona conferma
         ],
         "verbatim": [
             {"turn_ref": v.turn_ref, "testo": v.testo, "chi": v.chi, "stato": v.stato,
@@ -530,7 +533,7 @@ class H(BaseHTTPRequestHandler):
                 elif azione == "conferma":
                     RICORDI.conferma(actor, mid)
                 elif azione == "correggi":
-                    RICORDI.correggi(actor, mid, str(d.get("testo") or ""))
+                    RICORDI.correggi(actor, mid, str(d.get("testo") or ""), str(d.get("giorno") or ""), None if d.get("ora") is None else str(d["ora"]))
                 elif azione == "rifiuta":
                     RICORDI.rifiuta(actor, mid)
                 else:

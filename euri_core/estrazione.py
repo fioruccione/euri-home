@@ -4,7 +4,8 @@ Nessun accesso a rete, archivio o Home Assistant: qui ci sono il testo da dare a
 schema della risposta e i controlli. Un candidato passa solo se:
 
 - cita parola per parola un turno **della persona** (le risposte di Euri sono contesto, mai prova);
-- non e' una domanda, una battuta, un programma, uno stato del momento, una misura o un segreto;
+- non e' una domanda, una battuta, uno stato del momento, una misura o un segreto;
+- se e' un programma, ha un giorno preciso, non passato e coerente con le parole della persona;
 - nomi e numeri del fatto sono scritti dalla persona o ricavati dal calendario, non aggiunti.
 
 Cio' che passa resta ``probable`` e da verificare: diventa certo solo con la conferma della persona.
@@ -30,13 +31,15 @@ SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["fatti"],
     "properties": {"fatti": {"type": "array", "maxItems": 12, "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["turno", "citazione", "tipo", "soggetto", "fatto", "durata", "corregge"],
+        "required": ["turno", "citazione", "tipo", "soggetto", "fatto", "giorno", "ora", "durata", "corregge"],
         "properties": {
             "turno": {"type": "integer"},
             "citazione": {"type": "string", "maxLength": 300},
             "tipo": {"type": "string", "enum": list(DUREVOLI + PASSEGGERI + DELICATI)},
             "soggetto": {"type": "string", "enum": list(SOGGETTI)},
             "fatto": {"type": "string", "maxLength": 200},
+            "giorno": {"type": "string", "maxLength": 10},
+            "ora": {"type": "string", "maxLength": 5},
             "durata": {"type": "string", "enum": ["giorni", "mesi", "anni"]},
             "corregge": {"type": "string", "maxLength": 200}}}}}}
 
@@ -46,6 +49,7 @@ Regole:
 - "turno" e' il numero della riga di {nome}; "citazione" e' un pezzo di quella riga copiato lettera per lettera, errori compresi.
 - "fatto" e' una frase breve in terza persona che si capisce da sola anche tra un anno. Non aggiungere nulla che non sia detto. Niente "oggi" o "domani": se serve usa la data.
 - "tipo": identita, relazione, preferenza, abitudine, casa, impianto, ricorrenza (compleanni, onomastici), possesso = cose che resteranno vere. programma (un impegno di un giorno), momento (come sta o cosa succede adesso), evento (una cosa successa una volta, un ringraziamento), battuta (scherzi, ironia, esagerazioni), opinione_su_euri, altro (film, notizie, cose che non riguardano persone o casa) = cose passeggere. salute = malattie, allergie, farmaci, di chiunque.
+- "giorno": solo per un programma, la data AAAA-MM-GG calcolata dalla data della riga; se il giorno non si capisce, "". "ora": HH:MM se e' detta (le otto di sera = 20:00), altrimenti "". Nel "fatto" di un programma non ripetere data e ora.
 - "soggetto": chi_scrive, famiglia, casa, altra_persona, euri.
 - "durata": per quanto restera' vero. giorni = tra due settimane probabilmente non lo e' piu' (cibo in casa, un guasto in riparazione, ospiti, una vacanza); mesi; anni.
 - "corregge": se la riga corregge qualcosa detto prima, scrivi cosa era sbagliato; altrimenti "".
@@ -66,6 +70,8 @@ class Esito:
     turno: Turn | None
     corregge: str = ""
     altre_prove: tuple = field(default_factory=tuple)
+    giorno: str = ""                        # solo per un impegno: AAAA-MM-GG, controllato dal codice
+    ora: str = ""                           # HH:MM, se detta
     sostituisce: "Esito | None" = None      # il fatto precedente che la persona ha corretto
 
 
@@ -159,6 +165,38 @@ def _date_ricavabili(testo: str, quando: float) -> set[str]:
     return out
 
 
+def giorno_impegno(giorno: str, testo: str, quando: float) -> _dt.date | None:
+    """Il giorno proposto dal modello, se sta in piedi: non prima del messaggio, entro un anno, e d'accordo con «domani» o
+    «sabato» quando la persona li ha scritti. Altrimenti None: un impegno nel giorno sbagliato e' peggio di nessun impegno."""
+    try:
+        g = _dt.date.fromisoformat(giorno)
+    except ValueError:
+        return None
+    detto = _dt.datetime.fromtimestamp(quando).date()
+    if not 0 <= (g - detto).days <= 366:
+        return None
+    p = _piano(testo)
+    vicini = [k for parola, k in (("dopodomani", 2), ("domani", 1), ("oggi", 0), ("stasera", 0)) if re.search(rf"\b{parola}\b", p)]
+    settimana = [i for i, n in enumerate(_GIORNI) if re.search(rf"\b{n}\b", p)]
+    if (vicini or settimana) and (g - detto).days not in vicini and g.weekday() not in settimana:
+        return None
+    return g
+
+
+_FESTE = {(12, 24): "natale", (12, 25): "natale", (12, 31): "capodanno san silvestro", (1, 1): "capodanno", (1, 6): "epifania befana", (8, 15): "ferragosto"}
+_ORE = "dodici una due tre quattro cinque sei sette otto nove dieci undici".split()
+
+
+def _ora(ora: str, detto: str) -> str:
+    """L'ora proposta, solo se la persona l'ha detta: senza questo controllo il modello ci mette quella del messaggio."""
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", ora or ""):
+        return ""
+    h = int(ora[:2]); p = _piano(detto)
+    dette = {int(n) for n in re.findall(r"\d+", p)} | {12 if i == 0 else i for i, n in enumerate(_ORE) if re.search(rf"\ball?[e']? ?{n}\b|\bore {n}\b", p)}
+    dette |= {12} if "mezzogiorno" in p else {0} if "mezzanotte" in p else set()
+    return ora if h in dette or h - 12 in dette else ""
+
+
 def _aggiunte(fatto: str, detto: str, noti: set[str]) -> list[str]:
     """Nomi propri e numeri del fatto che la persona non ha scritto."""
     d = set(re.findall(r"\w+", _piano(detto))) | set(re.findall(r"\d+", detto)) | {_piano(n) for n in noti} | _COMUNI
@@ -199,8 +237,9 @@ def controlla(proposte, turni: list[Turn], *, attore: str, nome: str, famiglia: 
             esito(False, "salute: si salva solo se lo chiede l'interessato"); continue
         if "?" in _frase_di(cit, t.raw_text):
             esito(False, "era una domanda"); continue
-        if tipo not in DUREVOLI:
-            esito(False, {"programma": "programma di un giorno", "momento": "vale solo in quel momento",
+        giorno = giorno_impegno(str(p.get("giorno") or ""), _frase_di(cit, t.raw_text), t.observed_at) if tipo == "programma" else None
+        if tipo not in DUREVOLI and not giorno:
+            esito(False, {"programma": "programma senza un giorno sicuro", "momento": "vale solo in quel momento",
                           "battuta": "battuta", "evento": "successo una volta",
                           "altro": "non riguarda la casa o la famiglia", "opinione_su_euri": "commento su Euri"}.get(tipo, "tipo sconosciuto"))
             continue
@@ -214,24 +253,29 @@ def controlla(proposte, turni: list[Turn], *, attore: str, nome: str, famiglia: 
             esito(False, "vale solo per quel giorno"); continue
         if _parole(fatto) <= _CHI_E | _parole(nome):
             esito(False, "chi scrive lo dice già il profilo"); continue
-        if p.get("durata") == "giorni" or _RE_SCADE.search(cit) or _RE_SCADE.search(fatto):
+        if not giorno and p.get("durata") == "giorni" or not giorno and (_RE_SCADE.search(cit) or _RE_SCADE.search(fatto)):
             esito(False, "scade da solo in pochi giorni"); continue
         if _RE_SENSORE.search(fatto):
             esito(False, "i nomi dei sensori li dà la configurazione, non un ricordo"); continue
         if _RE_INCERTO.search(fatto):
             esito(False, "non ne sei sicuro nemmeno tu"); continue
         parentela = (tipo in ("casa", "identita", "relazione") or re.search(r"\bsi chiama(?:no)?\b", _piano(fatto))) and _RE_PARENTELA.search(fatto) and _RE_PARENTELA.search(cit)
-        if tipo not in ("identita", "relazione", "ricorrenza") and not parentela and (sogg == "altra_persona" or any(
+        # «cena con Flora» e' un impegno di chi scrive; «Flora ha il dentista» no
+        if tipo not in ("identita", "relazione", "ricorrenza") and not parentela and (sogg == "altra_persona" or not giorno and any(
                 re.search(rf"\b{re.escape(_piano(n))}\b", _piano(fatto)) for n in famiglia)):
             esito(False, "riguarda un'altra persona: va chiesto a lei"); continue
         if tipo == "ricorrenza":
             fatto = re.sub(r"\b(\d{1,2})/(\d{1,2})(?:/20\d\d)?\b", lambda m: "%d %s" % (
                 int(m[1]), _MESI[int(m[2]) - 1]) if 1 <= int(m[2]) <= 12 else m[0], fatto)
             fatto = re.sub(r"\s+(?:del\s+)?20\d\d\b", "", fatto)
-        nuove = _aggiunte(fatto, detto_tutto, {nome, *famiglia, *_date_ricavabili(t.raw_text, t.observed_at)})
+        ora = _ora(str(p.get("ora") or ""), _frase_di(cit, t.raw_text)) if giorno else ""
+        del_giorno = {str(giorno.day), str(giorno.year), _MESI[giorno.month - 1], *ora.split(":"), str(int(ora[:2] or 0)), *_FESTE.get((giorno.month, giorno.day), "").split()} if giorno else set()
+        nuove = _aggiunte(fatto, detto_tutto, {nome, *famiglia, *del_giorno, *_date_ricavabili(t.raw_text, t.observed_at)})
         if nuove:
             esito(False, "aggiunge cose non dette: " + ", ".join(nuove)); continue
         esito(True, "da confermare")
+        if giorno:
+            esiti[-1] = Esito(**{**esiti[-1].__dict__, "giorno": giorno.isoformat(), "ora": ora})
     return unisci(esiti)
 
 
@@ -277,7 +321,7 @@ def unisci(esiti: list[Esito]) -> list[Esito]:
             out.append(Esito(**{**e.__dict__, "sostituisce": vecchio}))
         elif e.accettato:
             for k, v in enumerate(out):
-                if v.accettato and simili(e.fatto, v.fatto):
+                if v.accettato and v.giorno == e.giorno and simili(e.fatto, v.fatto):
                     if (v.turno.ref != e.turno.ref):
                         out[k] = Esito(**{**v.__dict__, "altre_prove": v.altre_prove + ((e.turno, e.citazione),)})
                     break

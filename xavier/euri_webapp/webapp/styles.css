@@ -90,6 +90,8 @@ euri-app{display:flex; flex-direction:column; height:100dvh; max-width:720px; ma
 .barra{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:12px}
 .ricordo{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:10px}
 .ricordo .fatto{margin:0; overflow-wrap:anywhere}
+.ricordo .impegno{margin:4px 0 0; font-weight:600}
+.ricordo input{font:inherit; color:var(--txt); background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:8px 10px}
 .ricordo textarea{width:100%; font:inherit; color:var(--txt); background:var(--bg2);
   border:1px solid var(--line); border-radius:10px; padding:10px}
 .azioni{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px}

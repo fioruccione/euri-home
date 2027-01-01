@@ -34,6 +34,15 @@ class Ricordi(unittest.TestCase):
         self.assertIn("venerdì 25 dicembre, cioè ieri, 22:11", b)
         self.assertIn("«domani» = sabato 26 dicembre, cioè OGGI", b)
 
+    def test_impegni_accanto_al_messaggio_con_il_giorno_vero(self):
+        r = dict(rec(False), impegni=[{"testo": "Cena da Marta", "giorno": "2026-12-26", "ora": "20:00"}, {"testo": "Gita al lago", "giorno": "2026-12-27", "ora": ""}])
+        m = e.componi_messaggi([], "a che ora ci vediamo?", "Salotto: 20 gradi", r, None, ADESSO)
+        self.assertIn("sabato 26 dicembre, cioè OGGI, alle 20:00: Cena da Marta\n- domenica 27 dicembre, cioè domani: Gita al lago", m[-2]["content"])
+        self.assertIn("altrimenti ignorali", m[-2]["content"]); self.assertNotIn("Marta", m[0]["content"])
+        m = e.componi_messaggi([], "ti ricordi dove andiamo stasera?", None, dict(r, chiede_ricordo=True), None, ADESSO)
+        self.assertIn(e.GUIDA_RICORDO, m[-2]["content"]); self.assertIn("Cena da Marta", m[-2]["content"])
+        self.assertIsNone(e.costruisci_blocco_ricordi(rec(False), [], None, ADESSO))        # senza impegni, tutto come prima
+
     def test_confermati_in_testa_e_canali_fuori(self):
         r = dict(rec(False, (T(23, 9), "la caldaia sta in cantina"), (T(23, 9), "il canale 1 e' la linea prese")),
                  fatti=[{"testo": "La caldaia sta in garage", "stato": "evidenza"}])

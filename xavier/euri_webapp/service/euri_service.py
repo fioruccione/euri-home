@@ -367,7 +367,7 @@ def componi_messaggi(history, msg, casa, ricordi, serie, now=None, oggetti=None,
     chiede = bool((ricordi or {}).get("chiede_ricordo"))
     # Le parole dell'utente sullo stesso argomento stanno accanto al messaggio: in cima il modello le
     # ignora. Le vecchie risposte di Euri restano in cima, dove pesano meno.
-    vicino = chiede or (not serie.get("blocco") and ((ricordi or {}).get("fatti") or any(
+    vicino = chiede or (not serie.get("blocco") and ((ricordi or {}).get("impegni") or (ricordi or {}).get("fatti") or any(
         v.get("chi") != "Euri" for v in (ricordi or {}).get("verbatim", []))))
     if blocco and not vicino:
         messaggi.append({"role": "system", "content": blocco})
@@ -484,6 +484,10 @@ def costruisci_blocco_ricordi(rec, history, serie=None, now=None):
     righe += [r for _, r in sorted(turni[:max(0, tetto - len(righe))], key=lambda x: x[0])]
     testa = ("COSE CERTE su chi scrive e sulla casa (confermate da lui o da lei: valgono piu' dei messaggi "
              "vecchi, usale direttamente):\n" + "\n".join(certi)) if certi else ""
+    impegni = ["- %s%s: %s" % (giorno_relativo(datetime.fromisoformat(i["giorno"]).date(), datetime.fromtimestamp(now).date()),
+                               ", alle " + i["ora"] if i.get("ora") else "", i["testo"]) for i in rec.get("impegni") or ()]
+    if impegni:
+        testa = "IMPEGNI DI CHI SCRIVE (confermati da lui o da lei):\n" + "\n".join(impegni) + ("\n\n" + testa if testa else "")
     if not righe:
         return testa or None
     return (testa + "\n\n" if testa else "") + ("RICORDI RILEVANTI (recupero in sola lettura da conversazioni/annotazioni "
@@ -986,7 +990,7 @@ class H(BaseHTTPRequestHandler):
                 d = self._read_json()
                 c.request("POST", "/ricordi", json.dumps({
                     "actor": s["profile"], "nome": s["display"], "azione": d.get("azione"),
-                    "id": d.get("id"), "testo": d.get("testo")}), {"Content-Type": "application/json"})
+                    "id": d.get("id"), "testo": d.get("testo"), "giorno": d.get("giorno"), "ora": d.get("ora")}), {"Content-Type": "application/json"})
             r = c.getresponse(); o = json.loads(r.read().decode("utf-8")); c.close()
             superati = o.pop("turni_superati", None)
             if superati:               # anche le conversazioni aperte smettono di rileggerli

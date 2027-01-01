@@ -11,6 +11,7 @@ Licenza: Apache-2.0 (codice nuovo di Euri Home).
 """
 from __future__ import annotations
 
+import datetime as _dt
 import itertools
 import json
 import threading
@@ -27,7 +28,20 @@ from euri_home.llm_openai import LLMConfig, LLMInvalidOutput, OpenAILLM
 
 BLOCCO = 24                # turni per richiesta al modello
 RITARDO = 7 * 86400.0      # quanto puo' tardare un messaggio a entrare in archivio
+_GIORNI = "lunedì martedì mercoledì giovedì venerdì sabato domenica".split()
+_MESI = "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split()
 MAX_TURNI = 600            # per giro: il resto al giro dopo
+
+
+def impegno(testo: str, giorno: str, ora: str = "") -> tuple[str, dict, float]:
+    """(contenuto, flags, scadenza) di un ricordo con una data. Il giorno sta anche nel testo, cosi' la ricerca lo trova e due
+    impegni uguali in giorni diversi restano due. Scade alla fine del giorno dopo: «com'e' andata ieri?» ha ancora risposta."""
+    g = _dt.date.fromisoformat(giorno); o = _dt.time.fromisoformat(ora) if ora else _dt.time()
+    def ts(d, t=_dt.time()): return _dt.datetime.combine(d, t).timestamp()
+    un = _dt.timedelta(1)
+    quando = "%s %d %s %d%s" % (_GIORNI[g.weekday()], g.day, _MESI[g.month - 1], g.year, ", ore " + ora if ora else "")
+    return ("%s (%s)" % (testo.rstrip(" ."), quando),
+            {"event_start": ts(g, o), "event_end": ts(g + un), "impegno": {"testo": testo, "giorno": giorno, "ora": ora}}, ts(g + un + un))
 
 
 def cliente(url: str):
@@ -59,11 +73,13 @@ class Ricordi:
         self.raccogli(attore)
         da, ok = [], []
         for m, _ in self._mie(attore):
-            if m.status != "active":
+            if m.status != "active" or self._scaduto(m):
                 continue
             t = next((e for e in m.evidence if e.kind == "turn"), None)
+            i = m.flags.get("impegno") or {}
             (da if m.requires_verification else ok).append({
-                "id": m.id, "fatto": m.content, "citazione": t.quote if t else None,
+                **{k: i[k] for k in ("giorno", "ora") if i},
+                "id": m.id, "fatto": i.get("testo") or m.content, "citazione": t.quote if t else None,
                 "quando": t.observed_at if t else m.created_at})
         with self._lock:
             w = self._lavori.get(attore)
@@ -71,6 +87,17 @@ class Ricordi:
                      "totale": len(w["blocchi"]) if w else 0}
         return {"da_confermare": da, "confermati": ok, "ricerca": stato,
                 "ultimo_esito": self.store.get_meta("m3.esito:" + attore, scope=self.scope)}
+
+    def _scaduto(self, m) -> bool:
+        return m.expires_at is not None and m.expires_at <= self.ora()
+
+    def impegni(self, attore: str) -> list[dict]:
+        """Gli impegni confermati di ieri, oggi e domani, in ordine. Li sceglie la data, non le parole di chi scrive."""
+        oggi = _dt.datetime.fromtimestamp(self.ora()).date()
+        out = [dict(m.flags["impegno"], id=m.id) for m, _ in self._mie(attore)
+               if m.status == "active" and not m.requires_verification and m.flags.get("impegno") and not self._scaduto(m)]
+        return sorted((i for i in out if abs((_dt.date.fromisoformat(i["giorno"]) - oggi).days) <= 1),
+                      key=lambda i: (i["giorno"], i["ora"]))
 
     def turni_superati(self, attore: str) -> set[str]:
         """Messaggi da cui veniva un ricordo poi corretto o rifiutato: restano in archivio, ma Euri non
@@ -142,24 +169,32 @@ class Ricordi:
             if not w or not w["finito"] or w.get("raccolto") or not w["blocchi"]:
                 return
             w["raccolto"] = True
+        self.store.expire_due(scope=self.scope)
+        dati = [m.flags["impegno"] for m, _ in self._mie(attore) if m.flags.get("impegno")]
         noti = [m.content for m, _ in self._mie(attore)]       # anche rifiutati e sostituiti: non si ripropongono
         attivi = [m.content for m, _ in self._mie(attore) if m.status == "active"]
         salvati, nuovi, scartati = {}, 0, 0
         for b, proposte in zip(w["blocchi"], w["proposte"]):
             for e in controlla(proposte, b, attore=attore, nome=w["nome"], famiglia=self.famiglia,
                                altri=w["altri"]):
-                if not e.accettato or any(simili(e.fatto, n) for n in noti) or (
-                        not e.corregge and any(contenuto(e.fatto, n) for n in attivi)):
+                if e.giorno:         # stesso giorno e stessa cosa: gia' noto, a meno che adesso ci sia un'ora diversa
+                    noto = any(i["giorno"] == e.giorno and simili(e.fatto, i["testo"]) and e.ora in ("", i["ora"]) for i in dati) \
+                        or e.giorno < _dt.datetime.fromtimestamp(self.ora()).date().isoformat()
+                else:
+                    noto = any(simili(e.fatto, n) for n in noti) or not e.corregge and any(contenuto(e.fatto, n) for n in attivi)
+                if not e.accettato or noto:
                     scartati += 1; continue
                 prove = [(e.turno, e.citazione), *e.altre_prove]
+                testo, flags, scade = impegno(e.fatto, e.giorno, e.ora) if e.giorno else (e.fatto, {}, None)
                 mid = self.store.save(MemoryRecord(
-                    "", self.scope, e.fatto, Provenance("conversation", attore, e.turno.ref), "probable", "reusable",
-                    requires_verification=True, evidence=tuple(
+                    "", self.scope, testo, Provenance("conversation", attore, e.turno.ref), "probable", "reusable",
+                    requires_verification=True, expires_at=scade, flags=flags, evidence=tuple(
                         Evidence("turn", "turn:" + t.ref, attore, q, observed_at=t.observed_at) for t, q in prove)),
                     scope=self.scope)
                 if mid is None:
                     scartati += 1; continue
-                nuovi += 1; salvati[e.fatto] = mid; noti.append(e.fatto); attivi.append(e.fatto)
+                nuovi += 1; salvati[e.fatto] = mid; noti.append(testo); attivi.append(testo)
+                if e.giorno: dati.append(flags["impegno"])
                 if e.sostituisce and e.sostituisce.fatto in salvati:
                     self.store.supersede(salvati[e.sostituisce.fatto], mid, scope=self.scope); nuovi -= 1
             self._segna_letti(attore, b, w["quando"])
@@ -176,7 +211,7 @@ class Ricordi:
     # ----------------------------------------------------------- decisioni
     def _mia(self, attore, mid):
         m = self.store.get(mid, scope=self.scope)
-        if m is None or m.status != "active" or m.provenance.actor != attore or m.provenance.source != "conversation":
+        if m is None or m.status != "active" or self._scaduto(m) or m.provenance.actor != attore or m.provenance.source != "conversation":
             raise LookupError("ricordo inesistente")
         return m
 
@@ -195,19 +230,33 @@ class Ricordi:
                                     scope=self.scope)
             if not self.store.promote(mid, scope=self.scope).promote:
                 raise ValueError("conferma non accettata dall'archivio")
+            i = m.flags.get("impegno")
+            for v, _ in self._mie(attore) if i else ():      # la stessa cena spostata alle nove prende il posto di quella alle otto
+                j = v.flags.get("impegno")
+                if j and v.id != mid and v.status == "active" and not v.requires_verification and j["giorno"] == i["giorno"] and simili(j["testo"], i["testo"]):
+                    self.store.supersede(v.id, mid, scope=self.scope)
 
-    def correggi(self, attore: str, mid: str, testo: str) -> str:
+    def correggi(self, attore: str, mid: str, testo: str, giorno: str = "", ora: str | None = None) -> str:
         testo = " ".join((testo or "").split())
         if not 4 <= len(testo) <= 300:
             raise ValueError("scrivi il ricordo in una frase")
         m = self._mia(attore, mid)
+        flags, scade = {}, None
+        if m.flags.get("impegno"):
+            i = m.flags["impegno"]
+            try:
+                testo, flags, scade = impegno(testo, giorno or i["giorno"], i["ora"] if ora is None else ora)
+            except ValueError:
+                raise ValueError("data o ora non valida")
+            if scade <= self.ora():
+                raise ValueError("questo giorno è già passato")
         if testo == m.content:
             self.conferma(attore, mid); return mid
         with self.store.insieme(scope=self.scope):      # mai il vecchio superato senza il nuovo confermato
             t = self._turno(attore, "Correggo il ricordo «%s»: «%s»" % (m.content, testo))
             nuovo = self.store.save(MemoryRecord(
                 "", self.scope, testo, Provenance("conversation", attore, t.ref), "probable", "reusable",
-                requires_verification=True,
+                requires_verification=True, expires_at=scade, flags=flags,
                 evidence=(Evidence("user_confirmation", "turn:" + t.ref, attore, observed_at=t.observed_at),)), scope=self.scope)
             if nuovo is None:
                 raise ValueError("questo ricordo c'è già o non si può salvare")

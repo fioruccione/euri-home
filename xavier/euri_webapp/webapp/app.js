@@ -180,6 +180,8 @@ class EuriApp extends HTMLElement {
       const s = el("article", "ricordo");
       const testo = el("p", "fatto", f.fatto);
       s.append(testo);
+      if (f.giorno) s.append(el("p", "impegno", new Date(f.giorno + "T12:00").toLocaleDateString("it-IT",
+        { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (f.ora ? ", ore " + f.ora : "")));
       if (f.citazione) s.append(el("p", "nota", "Hai scritto: «" + f.citazione + "», " +
         new Date(f.quando * 1000).toLocaleString("it-IT", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })));
       const az = el("div", "azioni");
@@ -188,7 +190,10 @@ class EuriApp extends HTMLElement {
         const t = el("textarea"); t.value = f.fatto; t.rows = 3; t.maxLength = 300;
         t.setAttribute("aria-label", "Correggi il ricordo");
         testo.replaceWith(t); t.focus();
-        az.replaceChildren(bott("Salva", "ok", () => this.ricordi({ azione: "correggi", id: f.id, testo: t.value })),
+        const campo = (tipo, valore, nome) => { const x = el("input"); x.type = tipo; x.value = valore; x.setAttribute("aria-label", nome); return x; };
+        const g = f.giorno && campo("date", f.giorno, "Giorno"), o = f.giorno && campo("time", f.ora || "", "Ora, se c'è");
+        if (g) { const r = el("div", "azioni"); r.append(g, o); (s.querySelector(".impegno") || t).replaceWith(r); }
+        az.replaceChildren(bott("Salva", "ok", () => this.ricordi({ azione: "correggi", id: f.id, testo: t.value, ...(g ? { giorno: g.value, ora: o.value } : {}) })),
           bott("Annulla", "", () => this.ricordi()));
       });
       az.append(corr, bott(nuovo ? "Non ricordarlo" : "Dimentica", "no", () => this.ricordi({ azione: "rifiuta", id: f.id })));

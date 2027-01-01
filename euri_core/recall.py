@@ -193,16 +193,18 @@ def _cerca_turni(store, *, scope, actor, query, now, cap):
         return di_euri[:1]
     scelti = persona[:max(1, cap // 2)]
     refs = {t.ref for t in scelti}
+    # i vicini non tolgono il posto a cio' che la ricerca ha trovato: «ti ricordi…?» finiva per ricordare meno di «…?»
+    riservati = min(len(persona) - len(scelti), (cap - len(scelti)) // 2)
     # se non chiede di ricordare bastano i vicini del turno piu' pertinente: gli altri fanno rumore
     for t in list(scelti) if chiede_un_ricordo(query) else scelti[:1]:
-        if len(scelti) >= cap or not t.conversation_id or domanda(t):
+        if len(scelti) >= cap - riservati or not t.conversation_id or domanda(t):
             continue
         filo = store.recent_turns(scope=scope, actor=actor, session_id=t.conversation_id, limit=400, now=now)
         vicini = sorted((v for v in filo if v.role == "user" and v.trusted and v.ref not in refs and v.raw_text and not domanda(v)
                          and v.raw_text != _MARCATORE_REDAZIONE
                          and abs(v.observed_at - t.observed_at) <= VICINI_S),
                         key=lambda v: abs(v.observed_at - t.observed_at))
-        for v in vicini[:cap - len(scelti)]:
+        for v in vicini[:cap - riservati - len(scelti)]:
             refs.add(v.ref); scelti.append(v)
     for t in persona:
         if len(scelti) >= cap:

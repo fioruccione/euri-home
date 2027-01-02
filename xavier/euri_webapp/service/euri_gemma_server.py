@@ -26,19 +26,27 @@ def parte_stabile(prompt):
     return prompt[:i] if i > len(TURNO_SISTEMA) else None
 
 
+#: mentre si aspettava una lettura della stessa conversazione ne e' partita un'altra: bisogna aspettare anche quella
+ANCORA = -1
+
+
 class Posti:
     """Quale posto di llama-server usare: quello che ha gia' letto questa conversazione. Da solo il server sceglie
     il piu' simile, e siccome tutte cominciano con le stesse regole due persone si ruberebbero il posto."""
 
     def __init__(self, n):
         self.testi = [""] * n; self.uso = [0] * n; self.occupati = set(); self.ora = 0; self.lock = threading.Lock()
+        self.risposte = {}                             # posto -> richiesta a cui si sta rispondendo
         self.letti = [""] * n; self.anticipi = {}      # fin dove e' arrivata una lettura anticipata; quelle in corso, per posto
+
+    def _mie(self, stabile):
+        return [a for a in self.anticipi.values() if a.testo.startswith(stabile) or stabile.startswith(a.testo)]
 
     def fai_strada(self, prompt, stabile, attesa=15):
         """Una lettura anticipata non deve mai far aspettare per niente: se serve a questa richiesta si aspetta che
         finisca, se riguarda la stessa conversazione ma non serve piu' si ferma; se occupa l'unico posto libero, anche."""
         with self.lock:
-            mie = [a for a in self.anticipi.values() if a.testo.startswith(stabile) or stabile.startswith(a.testo)]
+            mie = self._mie(stabile)
             if not mie and len(self.occupati) == len(self.testi):
                 mie = list(self.anticipi.values())[:1]
         for a in mie:
@@ -46,19 +54,32 @@ class Posti:
                 a.annulla()
             a.finito.wait(attesa)
 
-    def prendi(self, stabile, anticipo=None):
+    def _inizio_uguale(self, liberi, stabile, testo):
+        """Una conversazione appena nata ha in comune solo le regole. Il posto giusto e' quello dove e' gia' stato letto l'inizio
+        di ``testo``, poi quello che ha letto soltanto le regole; mai uno che tiene pronta la lettura di un'altra persona."""
+        pronti = [i for i in liberi if self.letti[i] and testo.startswith(self.letti[i])]
+        if pronti:
+            return max(pronti, key=lambda i: len(self.letti[i]))
+        soli = [i for i in liberi if self.testi[i] and stabile.startswith(self.testi[i]) and not self.letti[i]]
+        return max(soli, key=lambda i: self.uso[i]) if soli else min(liberi, key=lambda i: self.uso[i])
+
+    def prendi(self, stabile, anticipo=None, testo="", riprova=False):
         with self.lock:
             liberi = [i for i in range(len(self.testi)) if i not in self.occupati]
-            if not liberi:
-                return None                      # tutti al lavoro: decide il server
+            if riprova and self._mie(stabile):
+                return ANCORA
+            if not liberi or anticipo and any(r.startswith(testo) for r in self.risposte.values()):
+                return None                      # tutti al lavoro: decide il server. Oppure la domanda e' gia' partita: leggere adesso la rallenterebbe
             regole = stabile.find(TURNO_SISTEMA.split("system")[0], 1)       # dove finiscono le regole comuni
             comune = {i: len(os.path.commonprefix([self.testi[i], stabile])) for i in liberi}
             i = max(liberi, key=lambda x: comune[x])
-            if regole < 0 or comune[i] <= regole + len(TURNO_SISTEMA):       # nessuno la conosce: il meno usato
-                i = min(liberi, key=lambda x: self.uso[x])
+            if regole < 0 or comune[i] <= regole + len(TURNO_SISTEMA):       # nessuno la conosce
+                i = self._inizio_uguale(liberi, stabile, testo)
             self.ora += 1; self.uso[i] = self.ora; self.testi[i] = stabile; self.occupati.add(i)
             if anticipo:
                 self.anticipi[i] = anticipo
+            elif testo:
+                self.risposte[i] = testo
             return i
 
     def presta(self):
@@ -73,7 +94,7 @@ class Posti:
 
     def lascia(self, i):
         with self.lock:
-            self.occupati.discard(i); a = self.anticipi.pop(i, None)
+            self.occupati.discard(i); self.risposte.pop(i, None); a = self.anticipi.pop(i, None)
         if a:
             a.finito.set()
 
@@ -108,8 +129,11 @@ def prepara(prompt):
     stabile = parte_stabile(prompt) if DUE_PASSI else None
     if not stabile:
         return {}
-    POSTI.fai_strada(prompt, stabile)
-    i = POSTI.prendi(stabile)
+    for giro in range(3):
+        POSTI.fai_strada(prompt, stabile)
+        i = POSTI.prendi(stabile, testo=prompt, riprova=giro < 2)
+        if i != ANCORA:
+            break
     if i is None:
         return {}
     letto, POSTI.letti[i] = POSTI.letti[i], ""
@@ -153,7 +177,7 @@ def anticipa(messages, solo_conversazione=False):
     # il blocco di adesso continua con cio' che dipende dalla domanda: ci si ferma prima della sua chiusura
     inizio = stabile if solo_conversazione else prompt[:prompt.rindex(base.IM_END, 0, prompt.index(SEGNO))]
     POSTI.fai_strada(inizio, stabile)
-    a = Anticipo(inizio); i = POSTI.prendi(stabile, a)
+    a = Anticipo(inizio); i = POSTI.prendi(stabile, a, inizio)
     if i is None:
         return {"letto": False, "motivo": "posti occupati"}
     t = time.monotonic(); fatto = False

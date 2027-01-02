@@ -344,9 +344,9 @@ TITOLO_STATO = ("STATO CASA (sola lettura, aggiornato ora, da Home Assistant; "
                 "valori di ADESSO, non dicono com'era stanotte o prima):\n")
 
 
-def messaggi_in_anticipo(history, casa, now, carta=None):
+def messaggi_in_anticipo(history, casa, now, carta=None, capacita=None):
     """Cio' che si sa prima della domanda, uguale all'inizio di componi_messaggi(..., anticipata=True)."""
-    m = componi_messaggi(history, "", casa, None, None, now, carta=carta, anticipata=True)[:-1]
+    m = componi_messaggi(history, "", casa, None, {"capacita": capacita}, now, carta=carta, anticipata=True)[:-1]
     ultimo = history[-1].get("t") if history else None
     m[-1] = {"role": "system", "content": blocco_tempo(now, ultimo) + ("\n\n" + TITOLO_STATO + nomina_ambienti(casa) if casa else "")}
     return m
@@ -945,16 +945,18 @@ def anticipa_casa(s):
     finally:
         i["pronto"].set()
     if i["casa"] and not s["lock"].locked():
-        _anticipa(messaggi_in_anticipo(senza_superati(s["history"], s["togli"]), i["casa"], i["t"], carta_casa(s["level"])))
+        _anticipa(messaggi_in_anticipo(senza_superati(s["history"], s["togli"]), i["casa"], i["t"], carta_casa(s["level"]), s.get("capacita")))
 
 
 def anticipa_conversazione(s, v=None):
     """Regole e conversazione: quando si apre la pagina e, mentre Euri parla, con la sua ultima risposta."""
     if not v or (v.scambio and not s["stopped"]):
-        h = senza_superati(s["history"], s["togli"]); t = time.time()
+        h = list(senza_superati(s["history"], s["togli"])); t = time.time()
         if v and not v.chiuso:
             msg, testo, _, t, _ = v.scambio; h += [{"role": "user", "content": msg, "t": t}, {"role": "assistant", "content": testo, "t": t}]
-        _anticipa(componi_messaggi(h[-HISTORY_MAX:], "", None, None, None, t, carta=carta_casa(s["level"]))[:-2], True)
+        accorcia(h)            # come fara' ``remember``: un taglio diverso da quello della domanda farebbe rileggere tutto
+        # con le capacita' note: gli scambi in cui lo storico era negato la domanda li toglie, quindi non si leggono nemmeno qui
+        _anticipa(componi_messaggi(h, "", None, None, {"capacita": s.get("capacita")}, t, carta=carta_casa(s["level"]))[:-2], True)
 
 
 # ------------------------------------------------------------------ handler HTTP
@@ -1310,6 +1312,7 @@ class H(BaseHTTPRequestHandler):
                 prima = domande_recenti(s["history"], time.time())
                 if SERIE_ON:
                     serie = mem_get_serie(msg, prima=prima)
+                    s["capacita"] = (serie or {}).get("capacita")
                 oggetti = fetch_oggetti(msg, prima, richiesta=(serie or {}).get("richiesta")) or {}
             testimone = not (serie or {}).get("memoria")
             reg = dict((serie or {}).get("percorso") or {"via": "ospite" if not famiglia else "storico non raggiungibile" if SERIE_ON else "conversazione"},

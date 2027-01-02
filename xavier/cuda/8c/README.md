@@ -26,14 +26,14 @@ The GPU peaked at 62.5 °C and the CPU at 56.5 °C. Available system memory stay
 
 ## AGX Orin reference
 
-[Jetson AI Lab](https://www.jetson-ai-lab.com/models/gemma4-26b-a4b/) reports the following **aggregate output rates with speculative decoding off**. The [NVIDIA data file](https://github.com/NVIDIA-AI-IOT/jetson-ai-lab/blob/main/src/data/benchmarks.json) stores them under `gemma4-26b-a4b` → `orin` → `llama.cpp` → `off` → `throughput`.
+[Jetson AI Lab](https://www.jetson-ai-lab.com/models/gemma4-26b-a4b/) reports the following **output rates with speculative decoding off**. We read them as aggregate across concurrent requests; the source labels them only as output tokens per second. The [NVIDIA data file](https://github.com/NVIDIA-AI-IOT/jetson-ai-lab/blob/main/src/data/benchmarks.json) stores them under `gemma4-26b-a4b` → `orin` → `llama.cpp` → `off` → `throughput`.
 
 | Concurrent requests | Xavier 32 GB, this run | Orin 64 GB, NVIDIA |
 |---:|---:|---:|
 | 1 | 10.45 tok/s | 18.1 tok/s |
 | 8 | 14.41 tok/s | 31.0 tok/s |
 
-The Orin figure of 31.0 tok/s covers eight concurrent requests including prefill. The Xavier figure of 31.06 tok/s measures the generation phase of one request with MTP. They answer different questions.
+On that reading, the Orin figure of 31.0 tok/s covers eight concurrent requests including prefill. The Xavier figure of 31.06 tok/s measures the generation phase of one request with MTP. They answer different questions.
 
 This is a cross-study reference. The [NVIDIA recipe](https://github.com/NVIDIA-AI-IOT/jetson-ai-lab/blob/main/src/content/models/gemma4-26b-a4b.md) lists Q4_0, while Xavier used UD-Q4_K_XL. We could not verify identical weights, clients, builds, inputs or power settings across devices. The NVIDIA table has no matching llama.cpp MTP result. Its vLLM MTP figures use SPEED-Bench, a separate workload.
 

@@ -869,6 +869,7 @@ def new_session(profile_key, prof, token=None, epoca=None):
         "lock": threading.Lock(),      # un solo turno attivo per sessione
         "upstream": None,              # http.client conn del turno in corso (per lo STOP)
         "stopped": False,
+        "posto": uuid.uuid4().hex,     # distingue questa conversazione dalle altre nel motore: a caso, mai la chiave d'accesso ne' il profilo
         "epoca": epoca, "togli": set(), "segnato": adesso,
         "inizio": None, "detta": None,  # a voce: casa letta quando si comincia a parlare; ultima risposta detta
     }
@@ -922,12 +923,12 @@ def chiudi_sessioni(profile_key, tranne=None):
     for s in via:
         s["stopped"] = True
 
-def _anticipa(messaggi, solo_conversazione=False):
+def _anticipa(messaggi, solo_conversazione=False, chi=None):
     """Chiede al motore di leggere adesso cio' che servira' fra poco. Se non riesce si legge dopo, come sempre."""
     try:
         c = http.client.HTTPConnection(STRATA.hostname, STRATA.port or 80, timeout=30)
         try:
-            c.request("POST", "/anticipa", json.dumps({"messages": messaggi, "solo_conversazione": solo_conversazione}).encode("utf-8"), {"Content-Type": "application/json"})
+            c.request("POST", "/anticipa", json.dumps({"messages": messaggi, "solo_conversazione": solo_conversazione, "conversazione": chi}).encode("utf-8"), {"Content-Type": "application/json"})
             c.getresponse().read()
         finally:
             c.close()
@@ -945,7 +946,7 @@ def anticipa_casa(s):
     finally:
         i["pronto"].set()
     if i["casa"] and not s["lock"].locked():
-        _anticipa(messaggi_in_anticipo(senza_superati(s["history"], s["togli"]), i["casa"], i["t"], carta_casa(s["level"]), s.get("capacita")))
+        _anticipa(messaggi_in_anticipo(senza_superati(s["history"], s["togli"]), i["casa"], i["t"], carta_casa(s["level"]), s.get("capacita")), chi=s.get("posto"))
 
 
 def anticipa_conversazione(s, v=None):
@@ -956,7 +957,7 @@ def anticipa_conversazione(s, v=None):
             msg, testo, _, t, _ = v.scambio; h += [{"role": "user", "content": msg, "t": t}, {"role": "assistant", "content": testo, "t": t}]
         accorcia(h)            # come fara' ``remember``: un taglio diverso da quello della domanda farebbe rileggere tutto
         # con le capacita' note: gli scambi in cui lo storico era negato la domanda li toglie, quindi non si leggono nemmeno qui
-        _anticipa(componi_messaggi(h, "", None, None, {"capacita": s.get("capacita")}, t, carta=carta_casa(s["level"]))[:-2], True)
+        _anticipa(componi_messaggi(h, "", None, None, {"capacita": s.get("capacita")}, t, carta=carta_casa(s["level"]))[:-2], True, s.get("posto"))
 
 
 # ------------------------------------------------------------------ handler HTTP
@@ -1333,7 +1334,7 @@ class H(BaseHTTPRequestHandler):
             reg.update(stato_casa=any("STATO CASA (sola lettura" in m["content"] for m in messages if m["role"] == "system"),
                        messaggi=len(messages), caratteri=sum(len(m["content"]) for m in messages))
             req = {"messages": messages, "max_tokens": MAXTOK, "enable_thinking": False,
-                   "stream": True, "profile": "conversation", "temperature": TEMP_CHAT}
+                   "stream": True, "profile": "conversation", "temperature": TEMP_CHAT, "conversazione": s["posto"]}
             if serie and serie.get("blocco"):
                 req["max_tokens"] = MAXTOK_DATI
                 req["temperature"] = TEMP_DATI        # qui si riportano numeri, non si inventa

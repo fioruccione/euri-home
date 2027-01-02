@@ -82,6 +82,31 @@ class Motore(unittest.TestCase):
             r = g.prepara(T(conv + [ORA, M("user", "x")])); self.viste.clear(); self.assertFalse(g.anticipa(conv + [ORA])["letto"]); self.assertEqual(self.viste, [])
             self.assertTrue(g.anticipa(B + [ORA])["letto"]); g.rilascia(r); self.assertTrue(g.anticipa(conv + [ORA])["letto"]); self.assertFalse(g.POSTI.risposte)     # chi parla d'altro legge, e dopo si torna a leggere
 
+    def test_lettura_bloccata_una_sola_scadenza(self):
+        """Letture che non finiscono mai: la domanda aspetta al massimo ATTESA in tutto, non una volta per lettura e per giro."""
+        vecchia = getattr(g, "ATTESA", None); g.ATTESA = .6
+        try:
+            for quante in (1, 2):
+                g.POSTI = g.Posti(2)
+                for i in range(quante): a = g.Anticipo(T(A)[:-len("<|turn>model\n")]); g.POSTI.anticipi[i] = a; g.POSTI.occupati.add(i)
+                t = time.monotonic(); r = g.prepara(T(A + [ORA, M("user", "x")])); self.assertLess(time.monotonic() - t, 1.2); self.assertEqual(r.get("id_slot"), 1 if quante == 1 else None); g.rilascia(r)
+        finally: g.ATTESA = vecchia
+
+    def test_due_appena_aperte_letture_sovrapposte(self):
+        """Stesse regole, case lette in momenti diversi: nessuna delle due ferma la lettura dell'altra e nessuna rilegge."""
+        R = [M("system", "REGOLE")]; ORB = M("system", "PIU TARDI e CASA"); esiti = {}
+        for c in "ab": g.anticipa(R, solo_conversazione=True, chi=c)
+        self.viste.clear(); self.lento["s"] = .4; leggi = lambda c, o: esiti.update({c: g.anticipa(R + [o], chi=c)["letto"]})
+        w = [threading.Thread(target=leggi, args=x) for x in (("a", ORA), ("b", ORB))]; w[0].start(); time.sleep(.1); w[1].start(); time.sleep(.1); r = {}
+        q = [threading.Thread(target=lambda c=c, o=o: r.update({c: g.prepara(T(R + [o, M("user", "x")]), c)})) for c, o in (("a", ORA), ("b", ORB))]; [x.start() for x in q]; [x.join() for x in w + q]
+        self.assertEqual(esiti, {"a": True, "b": True}); self.assertEqual(self.chiusi, []); self.assertNotEqual(r["a"]["id_slot"], r["b"]["id_slot"])
+        self.assertEqual(sum(p.endswith("CASA") for _, p in self.viste), 2); [g.rilascia(x) for x in r.values()]; self.assertFalse(g.POSTI.occupati or g.POSTI.anticipi)
+
+    def test_analisi_ferma_la_propria_lettura_non_quella_di_un_altro(self):
+        """Un'analisi dei consumi parte dalle sole regole: la lettura della sua conversazione non serve piu', quella di un altro si'."""
+        self.lento["s"] = 5; esiti = {}; w = [threading.Thread(target=lambda c=c, x=x: esiti.update({c: g.anticipa(x + [ORA], chi=c)["letto"]})) for c, x in (("a", A), ("b", B))]; [x.start() for x in w]; time.sleep(.3); self.lento["s"] = 0
+        r = g.prepara(T([M("system", "REGOLE"), M("system", "DATI"), M("user", "ieri?")]), "a"); time.sleep(.1); self.assertEqual(len(self.chiusi), 1); self.assertIn("a1", self.chiusi[0]); g.rilascia(r); [x.join(8) for x in w]; self.assertFalse(esiti["a"])
+
     def test_chi_comincia_non_cancella_la_conversazione_di_un_altro(self):
         a = g.prepara(T(A + [ORA, M("user", "x")])); g.rilascia(a); g.anticipa(A, solo_conversazione=True); b = g.prepara(T([M("system", "REGOLE"), ORA, M("user", "nuovo")])); self.assertNotEqual(a["id_slot"], b["id_slot"]); g.rilascia(b)
 
@@ -126,7 +151,7 @@ class Messaggi(unittest.TestCase):
 
     def test_dopo_la_risposta_si_legge_la_conversazione_della_domanda_dopo(self):
         """A ogni lunghezza, anche quando si tolgono i messaggi vecchi: stesso inizio, o si rilegge tutto."""
-        visti = []; vecchio = e._anticipa; e._anticipa = lambda m, solo=False: visti.append(m); s = {"history": [], "togli": set(), "level": "adult", "stopped": False}
+        visti = []; vecchio = e._anticipa; e._anticipa = lambda m, solo=False, chi=None: visti.append(m); s = {"history": [], "togli": set(), "level": "adult", "stopped": False}
         try:
             for i in range(40):
                 v = e.voce.Turno(lambda *x: None); v.scambio = ("domanda %d" % i, "risposta %d" % i, "stop", 1e9 + i, True); e.anticipa_conversazione(s, v)
@@ -140,7 +165,7 @@ class Messaggi(unittest.TestCase):
         self.assertEqual(len(e.storia_attuale(h, cap)), 4)
         a = e.messaggi_in_anticipo(h, self.CASA, 1e9, carta="C", capacita=cap); m = e.componi_messaggi(h, "x", self.CASA, None, {"capacita": cap}, 1e9, carta="C", anticipata=True)
         self.assertTrue(T(m).startswith(T(a)[:-len("<turn|>\n<|turn>model\n")]))
-        visti = []; vecchio = e._anticipa; e._anticipa = lambda m, solo=False: visti.append(m)
+        visti = []; vecchio = e._anticipa; e._anticipa = lambda m, solo=False, chi=None: visti.append(m)
         try: e.anticipa_conversazione({"history": h, "togli": set(), "level": "adult", "stopped": False, "capacita": cap})
         finally: e._anticipa = vecchio
         self.assertEqual(len([x for x in visti[0] if x["role"] != "system"]), 4)

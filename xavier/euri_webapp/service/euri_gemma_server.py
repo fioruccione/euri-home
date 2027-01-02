@@ -28,6 +28,8 @@ def parte_stabile(prompt):
 
 #: mentre si aspettava una lettura della stessa conversazione ne e' partita un'altra: bisogna aspettare anche quella
 ANCORA = -1
+#: secondi che una domanda aspetta al massimo le letture anticipate, tutte insieme
+ATTESA = 15
 
 
 class Posti:
@@ -39,20 +41,25 @@ class Posti:
         self.risposte = {}                             # posto -> richiesta a cui si sta rispondendo
         self.letti = [""] * n; self.anticipi = {}      # fin dove e' arrivata una lettura anticipata; quelle in corso, per posto
 
-    def _mie(self, stabile):
-        return [a for a in self.anticipi.values() if a.testo.startswith(stabile) or stabile.startswith(a.testo)]
+    def _mie(self, prompt, stabile, chi):
+        """Le letture in corso della stessa conversazione ``chi``, e quelle di altri che servono cosi' come sono. Dal solo testo due
+        conversazioni appena nate non si distinguono (hanno le stesse regole): ci si affida al testo solo se manca il nome."""
+        return [a for a in self.anticipi.values() if prompt.startswith(a.testo) or (
+            a.chi == chi if a.chi and chi else a.testo.startswith(stabile) or stabile.startswith(a.testo))]
 
-    def fai_strada(self, prompt, stabile, attesa=15):
+    def fai_strada(self, prompt, stabile, chi=None, scadenza=None):
         """Una lettura anticipata non deve mai far aspettare per niente: se serve a questa richiesta si aspetta che
-        finisca, se riguarda la stessa conversazione ma non serve piu' si ferma; se occupa l'unico posto libero, anche."""
+        finisca, se riguarda la stessa conversazione ma non serve piu' si ferma; se occupa l'unico posto libero, anche.
+        ``scadenza`` (orologio monotono) vale per tutte le attese insieme."""
+        scadenza = time.monotonic() + ATTESA if scadenza is None else scadenza
         with self.lock:
-            mie = self._mie(stabile)
+            mie = self._mie(prompt, stabile, chi)
             if not mie and len(self.occupati) == len(self.testi):
                 mie = list(self.anticipi.values())[:1]
         for a in mie:
             if not prompt.startswith(a.testo):
                 a.annulla()
-            a.finito.wait(attesa)
+            a.finito.wait(max(0, scadenza - time.monotonic()))
 
     def _inizio_uguale(self, liberi, stabile, testo):
         """Una conversazione appena nata ha in comune solo le regole. Il posto giusto e' quello dove e' gia' stato letto l'inizio
@@ -63,10 +70,10 @@ class Posti:
         soli = [i for i in liberi if self.testi[i] and stabile.startswith(self.testi[i]) and not self.letti[i]]
         return max(soli, key=lambda i: self.uso[i]) if soli else min(liberi, key=lambda i: self.uso[i])
 
-    def prendi(self, stabile, anticipo=None, testo="", riprova=False):
+    def prendi(self, stabile, anticipo=None, testo="", riprova=False, chi=None):
         with self.lock:
             liberi = [i for i in range(len(self.testi)) if i not in self.occupati]
-            if riprova and self._mie(stabile):
+            if riprova and self._mie(testo, stabile, chi):
                 return ANCORA
             if not liberi or anticipo and any(r.startswith(testo) for r in self.risposte.values()):
                 return None                      # tutti al lavoro: decide il server. Oppure la domanda e' gia' partita: leggere adesso la rallenterebbe
@@ -123,15 +130,16 @@ def leggi(prompt, i, anticipo=None):
         return False
 
 
-def prepara(prompt):
+def prepara(prompt, chi=None):
     """Primo passo: sceglie il posto e legge la parte stabile. Se non riesce non succede nulla: la richiesta
     vera legge tutto, come sempre."""
     stabile = parte_stabile(prompt) if DUE_PASSI else None
     if not stabile:
         return {}
+    scadenza = time.monotonic() + ATTESA
     for giro in range(3):
-        POSTI.fai_strada(prompt, stabile)
-        i = POSTI.prendi(stabile, testo=prompt, riprova=giro < 2)
+        POSTI.fai_strada(prompt, stabile, chi, scadenza)
+        i = POSTI.prendi(stabile, testo=prompt, riprova=giro < 2 and time.monotonic() < scadenza, chi=chi)
         if i != ANCORA:
             break
     if i is None:
@@ -146,8 +154,8 @@ def prepara(prompt):
 class Anticipo:
     """Una lettura fatta prima che la domanda arrivi: mentre la persona parla, o dopo una risposta."""
 
-    def __init__(self, testo):
-        self.testo = testo; self.presa = None; self.annullato = False; self.finito = threading.Event()
+    def __init__(self, testo, chi=None):
+        self.testo = testo; self.chi = chi; self.presa = None; self.annullato = False; self.finito = threading.Event()
 
     def annulla(self):
         """Chiudendo il collegamento il motore smette di leggere."""
@@ -161,7 +169,7 @@ class Anticipo:
 SEGNO = "\u00a7\u00a7DOMANDA\u00a7\u00a7"
 
 
-def anticipa(messages, solo_conversazione=False):
+def anticipa(messages, solo_conversazione=False, chi=None):
     """Legge cio' che si conosce gia' della prossima richiesta: regole e conversazione, e (se non ``solo_conversazione``)
     anche il blocco di adesso, che dev'essere l'ultimo messaggio. Non toglie mai il posto a chi sta ricevendo una risposta."""
     if not DUE_PASSI or not messages:
@@ -176,8 +184,8 @@ def anticipa(messages, solo_conversazione=False):
         return {"letto": False, "motivo": "forma inattesa"}
     # il blocco di adesso continua con cio' che dipende dalla domanda: ci si ferma prima della sua chiusura
     inizio = stabile if solo_conversazione else prompt[:prompt.rindex(base.IM_END, 0, prompt.index(SEGNO))]
-    POSTI.fai_strada(inizio, stabile)
-    a = Anticipo(inizio); i = POSTI.prendi(stabile, a, inizio)
+    POSTI.fai_strada(inizio, stabile, chi)
+    a = Anticipo(inizio, chi); i = POSTI.prendi(stabile, a, inizio)
     if i is None:
         return {"letto": False, "motivo": "posti occupati"}
     t = time.monotonic(); fatto = False
@@ -290,7 +298,7 @@ class H(base.H):
             return super().do_POST()
         try:
             d = self._read_json()
-            return self._json(200, anticipa(d.get("messages") or [], bool(d.get("solo_conversazione"))))
+            return self._json(200, anticipa(d.get("messages") or [], bool(d.get("solo_conversazione")), base.nome_conversazione(d)))
         except (OSError, ValueError, AttributeError, LookupError, TypeError, http.client.HTTPException) as e:
             sys.stderr.write("[euri-gemma] lettura anticipata non riuscita: %s\n" % type(e).__name__)
             return self._json(503, {"letto": False, "motivo": "non riuscita"})

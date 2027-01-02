@@ -34,7 +34,7 @@ With the optional 3C and 4D CUDA patches, one MTP draft and Q4_K_XL weights, the
 
 In a [separate 6C benchmark](xavier/cuda/8c/README.md), one MTP draft cut mean completion time from **12.25 to 9.99 seconds** for 2,048 uncached input tokens and 128 output tokens. Median decode reached **31.06 tokens/s**. Throughput including prompt processing was **12.81 tokens/s**.
 
-[Read the methodology, numerical limits and build notes](xavier/cuda/README.md)
+[Read the methodology, numerical limits and build notes](xavier/cuda/README.md) · [Voice latency: causes, fixes and the target we missed](xavier/euri_webapp/LATENCY.md)
 
 ## Data and access
 

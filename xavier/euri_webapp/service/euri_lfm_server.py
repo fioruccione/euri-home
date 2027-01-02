@@ -44,7 +44,13 @@ def build_prompt(messages):
     return "".join(parts)
 
 
-def prepara(prompt):
+def nome_conversazione(d):
+    """Un nome qualsiasi che distingue una conversazione dalle altre, se chi chiama lo manda."""
+    x = d.get("conversazione")
+    return x[:64] if isinstance(x, str) and x else None
+
+
+def prepara(prompt, chi=None):
     """Aggiunte alla richiesta decise dal modello usato (Gemma: quale posto). Va chiusa con ``rilascia``."""
     return {}
 
@@ -178,7 +184,7 @@ class H(BaseHTTPRequestHandler):
         acc = 0
         aggiunte = {}
         try:
-            aggiunte = prepara(req["prompt"])
+            aggiunte = prepara(req["prompt"], nome_conversazione(d))
             req.update(aggiunte)
             up = http.client.HTTPConnection(LLAMA.hostname, LLAMA.port or 80, timeout=600)
             up.request("POST", "/completion", body=json.dumps(req).encode("utf-8"),

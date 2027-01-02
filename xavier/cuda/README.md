@@ -2,9 +2,13 @@
 
 Three optional patches target Volta SM 7.2, the GPU generation of the Xavier. On other GPUs, build llama.cpp without them. The reference build used CMake 3.30.5, GCC 9.4 and CUDA 12.2 on ARM64. The benchmark used a Jetson AGX Xavier 32 GB, Gemma 4 26B-A4B Q4_K_XL, one Q8_0 MTP draft per cycle, a total context of 32,768 and two slots. See the [server unit](../systemd/gemma4-serve.service) for arguments.
 
-## Measurements
+## Fixed-length server benchmark (8C)
 
-Each experiment used an A/B/B/A order and six full prefill measurements per length per engine. The table shows medians in tokens per second with prompt reuse disabled. The baseline for each experiment was measured again.
+On the 6C build, enabling one MTP draft reduced mean completion time from 12.25 to 9.99 seconds with one active request. See the [2,048-input / 128-output results](8c/README.md) for all 150 timings, the eight-request load test and the AGX Orin reference.
+
+## Earlier patch benchmarks
+
+Each experiment below used an A/B/B/A order and six full prefill measurements per length per engine. The table shows medians in tokens per second with prompt reuse disabled. The baseline for each experiment was measured again.
 
 | Prompt | Original → Flash Attention (3C) | 3C → expert kernel (4D) |
 |---:|---:|---:|

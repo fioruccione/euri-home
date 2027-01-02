@@ -32,6 +32,8 @@ As you speak, Euri can prepare the stable part of the prompt. After transcriptio
 
 With the optional 3C and 4D CUDA patches, one MTP draft and Q4_K_XL weights, the median prefill rate reached **358 tokens/s** on a 4,096-token synthetic prompt. The decode benchmark measured **30.04 tokens/s** with one conversation and **17.13 tokens/s per conversation** with two. These are model-server measurements. Voice latency also depends on the microphone, transcription, conversation history and playback.
 
+In a [separate 6C benchmark](xavier/cuda/8c/README.md), one MTP draft cut mean completion time from **12.25 to 9.99 seconds** for 2,048 uncached input tokens and 128 output tokens. Median decode reached **31.06 tokens/s**. Throughput including prompt processing was **12.81 tokens/s**.
+
 [Read the methodology, numerical limits and build notes](xavier/cuda/README.md)
 
 ## Data and access

@@ -24,6 +24,8 @@ Puoi chiedere com’è andata la notte. Il codice confronta i dati con le notti 
 
 Sul nostro Xavier, Gemma 4 26B-A4B Q4_K_XL con una bozza MTP e le patch CUDA 3C e 4D ha letto un prompt sintetico di 4.096 token a **358 token/s**. Nella prova di scrittura ha prodotto **30,04 token/s** con una conversazione e **17,13 token/s a persona** con due. I tempi del telefono e della voce si aggiungono a quelli del motore.
 
+Nella [prova 6C con 150 richieste sintetiche](xavier/cuda/8c/README.md), con 2.048 token da leggere senza cache e 128 da scrivere, una bozza MTP ha ridotto il tempo medio per una richiesta singola da **12,25 a 9,99 secondi**. La scrittura ha raggiunto una mediana di **31,06 token/s**. Includendo la lettura, il motore ha prodotto **12,81 token/s**.
+
 ## Dati di casa
 
 Usa una rete privata di fiducia. La schermata di accesso mostra i nomi dei profili attivi. Nella versione pubblica la chat degli ospiti esclude le letture della casa, il catalogo, la carta e lo storico. Il servizio elabora l’audio in memoria. La trascrizione e la risposta possono entrare nell’archivio della conversazione. Conserva in privato l’archivio, i file di configurazione, le credenziali, i certificati e i backup.
